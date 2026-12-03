@@ -1,6 +1,5 @@
-"""Turn command-line filters into a request the service accepts. The service
-rejects a bad value or combination without saying which part, so its
-documented rules are checked here, where the refusal can name the argument."""
+"""Turn command-line filters into a request. Values and combinations are checked
+here, where the refusal can name the argument."""
 
 from __future__ import annotations
 
@@ -13,26 +12,22 @@ FINDING_FIELDS = (
     "id", "url", "host", "title", "date", "digest_date", "language", "categories", "author",
     "site_name", "text_preview",
 )
-# Fields the service knows under another name.
 SERVICE_NAMES = {"digest_date": "first_import_day"}
 DEFAULT_FINDING_FIELDS = ("date", "title", "url")
-# The service's filter for an item whose page the archive fetched and
-# processed; the rest are links it only recorded.
 PROCESSED = "enriched"
 SORTS = ("date_desc", "date_asc")
 PAGE_MAX = 100
 PREVIEW_MAX = 65536
-# The longest period of digest days the service takes in one search.
 MAX_DAYS = 31
-# (flag, attribute holding its values, the most values the service takes)
+TITLE_MAX = 512
+# (flag, attribute holding its values, the most values it takes)
 CEILINGS = (
     ("--id", "ids", 100), ("--url", "urls", 100), ("--host", "hosts", 100),
     ("--author", "authors", 100), ("--language", "languages", 100),
     ("--category", "category", 20), ("--category-all", "category_all", 20),
     ("--exclude-category", "exclude_category", 20),
 )
-# A --host value with this prefix is the service's domain filter: the site
-# itself and every subdomain. The service takes fewer of those than hosts.
+# A --host value with this prefix is the site itself and every subdomain.
 WITH_SUBDOMAINS = "*."
 DOMAINS_MAX = 20
 HEX_ID = re.compile(r"[0-9a-f]{24}")
@@ -76,7 +71,7 @@ def period(start: date | None, end: date | None, days: int | None, today: date):
 
 
 def bounds(dates) -> dict:
-    """The service's half-open form of an inclusive period."""
+    """The half-open form of an inclusive period."""
     return {"gte": dates[0].isoformat(), "lt": (dates[1] + timedelta(days=1)).isoformat()}
 
 
@@ -94,6 +89,8 @@ def check_values(arguments) -> None:
             raise UsageFault(f"{flag} takes at most {ceiling} values")
         if "" in values:
             raise UsageFault(f"{flag} takes a value that is not empty")
+    if arguments.title is not None and not 1 <= len(arguments.title.strip()) <= TITLE_MAX:
+        raise UsageFault(f"--title takes 1 to {TITLE_MAX} characters")
     for host in arguments.hosts:
         name = host[len(WITH_SUBDOMAINS):] if host.startswith(WITH_SUBDOMAINS) else host
         if NOT_A_HOST.search(name) or (name != host and "." not in name.strip(".")):
@@ -121,12 +118,12 @@ def check_values(arguments) -> None:
 
 def search_request(arguments, fields: list, today: date):
     """(body, period) for POST /api/findings/search. The period is digest
-    days, today when none is given; an item named by ID or URL is looked up
-    whatever its day and state."""
+    days, today when none is given; title words are looked up on any day, and
+    an item named by ID or URL whatever its day and state."""
     check_values(arguments)
     named = bool(arguments.ids or arguments.urls)
     dates = period(arguments.date_from, arguments.date_to, arguments.date_days, today)
-    if dates is None and not named:
+    if dates is None and not (named or arguments.title):
         dates = (today, today)
     if dates and (dates[1] - dates[0]).days >= MAX_DAYS:
         raise UsageFault(
@@ -148,6 +145,7 @@ def search_request(arguments, fields: list, today: date):
     filters = {
         key: value
         for key, value in (
+            ("text", arguments.title),
             ("ids", arguments.ids),
             ("urls", arguments.urls),
             ("hosts", sites(arguments.hosts, wide=False)),

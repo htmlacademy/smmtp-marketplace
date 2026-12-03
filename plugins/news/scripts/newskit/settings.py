@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import re
-import subprocess
 import urllib.parse
 from pathlib import Path
 from typing import NamedTuple
@@ -15,7 +14,6 @@ KEY_VARIABLE = "MELANGE_KEY"
 URL_VARIABLE = "MELANGE_URL"
 CERTIFICATE_VARIABLE = "SSL_CERT_FILE"
 KEY_FILE = ".env.local"
-GIT_TIMEOUT_SECONDS = 10
 # http.client refuses a header value holding a line break or a non-Latin-1
 # character with an error that quotes the whole value, the key included.
 HEADER_SAFE = re.compile(r"[\x21-\x7e]+")
@@ -82,7 +80,7 @@ def find_key(cwd: Path) -> Access:
         "setup_required",
         f"no {KEY_FILE} at or above {cwd} sets {KEY_VARIABLE}; the operator adds the lines"
         f' {URL_VARIABLE}="https://<service address>" and {KEY_VARIABLE}="<key>" to {KEY_FILE}'
-        " in the project root and keeps that file out of git; both values come from https://smmtp.ru or mail@smmtp.ru",
+        " in the project root; both values come from https://smmtp.ru or mail@smmtp.ru",
     )
 
 
@@ -101,23 +99,3 @@ def service_url(text: str, path: Path) -> str:
             " https://host[:port][/path]; the operator corrects it",
         )
     return text.rstrip("/")
-
-
-def git_state(path: Path) -> str:
-    """How git treats the key file: tracked, ignored, unignored, or outside
-    (no repository, or no git to ask)."""
-
-    def git(*arguments: str) -> int | None:
-        try:
-            return subprocess.run(
-                ["git", "-C", str(path.parent), *arguments, path.name],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=GIT_TIMEOUT_SECONDS,
-            ).returncode
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-
-    if git("ls-files", "--error-unmatch", "--") == 0:
-        return "tracked"
-    return {0: "ignored", 1: "unignored"}.get(git("check-ignore", "--quiet", "--"), "outside")

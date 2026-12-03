@@ -1,5 +1,5 @@
 """Requests to the news service: the bearer key, how long one run waits on a
-rate limit, and what each refusal means for the caller."""
+rate limit, and what each failure means for the caller."""
 
 from __future__ import annotations
 
@@ -15,29 +15,19 @@ import urllib.parse
 import urllib.request
 
 from .errors import Fault
-from .settings import CERTIFICATE_VARIABLE, KEY_FILE, KEY_VARIABLE, URL_VARIABLE
+from .settings import CERTIFICATE_VARIABLE, KEY_FILE, URL_VARIABLE
 
-# The service answers within five seconds; the rest is for a slow connection.
 TIMEOUT_SECONDS = 30
 # A harness usually gives one command two minutes, so the waits of a whole
 # run stay well under that.
 WAIT_BUDGET_SECONDS = 60
-# A limit that has not cleared after three waits is not a burst; say so.
 MAX_WAITS = 3
-# A service at capacity answers like a refused key and clears within seconds,
-# so one empty answer is asked again before it is reported.
-CAPACITY_WAIT_SECONDS = 5
-# Twice the 1 MiB the service caps a response at: more is not its answer.
+UNAVAILABLE_WAIT_SECONDS = 5
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 MAX_PROBLEM_BYTES = 64 * 1024
 RATE_CODES = ("rate", "heavy_rate")
-# Refusals the service gives before it admits, and so charges, a request.
-UNADMITTED_CODES = (*RATE_CODES, "access_denied", "service_rejected")
-# What an answer in a form the service never uses most likely means.
-NOT_THE_SERVICE = (
-    f"{URL_VARIABLE} in {KEY_FILE} may point at something that is not the service, which the"
-    " operator checks; otherwise try again later"
-)
+UNCOUNTED_CODES = (*RATE_CODES, "service_unavailable")
+UNREADABLE = "the answer cannot be read; try again later"
 SERVICE_CODE = re.compile(r"[a-z_]{1,64}")
 SECONDS = re.compile(r"[0-9]{1,5}")
 CERTIFICATE_BUNDLES = (
@@ -47,22 +37,31 @@ CERTIFICATE_BUNDLES = (
 )
 ADVICE = {
     "invalid_request": (
-        "the service rejected the request without saying which part; with --cursor, the cursor"
-        " is older than 15 minutes or another argument changed, so run the command again"
-        " without it; otherwise check each value against the command's --help"
+        "a value is not accepted; with --cursor, the cursor is older than 15 minutes or another"
+        " argument changed, so run the command again without it; otherwise check each value"
+        " against the command's --help"
     ),
     "finding_not_found": "no item has this ID; take the ID or the URL from a search result",
-    "representation_too_large": "one item does not fit a response; pass fewer --fields",
     "quota": "the key's daily quota is spent; 'news.py doctor' shows when it resets",
-    "rate": "the request rate limit is exceeded; run the command again later",
-    "heavy_rate": (
-        "the rate limit of searches with --count or a *. host is exceeded; run the command"
-        " again later"
+    "rate": (
+        "too many requests; wait retry_after seconds, then continue from next_cursor or run the"
+        " command again"
     ),
-    "unavailable": "the service is unavailable; try again later",
-    "archive_error": "the service could not answer; try again later",
-    "timeout": "the service ran out of time; shorten the period or add a filter",
-    "internal_error": "the service failed; request_id identifies the request",
+    "heavy_rate": (
+        "too many requests; wait retry_after seconds, then continue from next_cursor or run the"
+        " command again"
+    ),
+    "unavailable": "the service is unavailable; report it to the operator with request_id",
+    "archive_error": "the service is unavailable; report it to the operator with request_id",
+    "timeout": "the search took too long; shorten the period or add a filter",
+    "query_too_broad": (
+        "the words of --title match too many items; shorten the period or add a filter"
+    ),
+    "search_unavailable": (
+        "--title does not work right now; run the search again later, or fetch the period without"
+        " --title and search the titles"
+    ),
+    "internal_error": "the service is unavailable; report it to the operator with request_id",
 }
 
 
@@ -122,35 +121,12 @@ def refusal(error: urllib.error.HTTPError) -> Fault:
             details["retry_after"] = int(retry_after)
         advice = "the service refused the request; request_id identifies it"
         return Fault(code, ADVICE.get(code, advice), **details)
-    if error.code == 404 and not raw.strip():
-        # The service answers an empty 404 to every request it will not confirm.
-        return Fault(
-            "access_denied",
-            f"the service gave an empty answer: {KEY_VARIABLE} in {KEY_FILE} is wrong,"
-            " expired or revoked, or the service is at capacity; the access_denied entry under troubleshooting in 'news.py --help' tells"
-            " them apart",
-            status=404,
-        )
-    if 300 <= error.code < 400:
-        return Fault(
-            "service_rejected",
-            "the address answered with a redirect, which this script never follows with the key;"
-            f" {URL_VARIABLE} in {KEY_FILE} is not the service's own address, which the operator"
-            " checks",
-            status=error.code,
-        )
-    return Fault(
-        "service_rejected",
-        f"the address answered {error.code} in a form the service does not use;"
-        f" {NOT_THE_SERVICE}",
-        status=error.code,
-    )
+    return Fault("service_unavailable", "the service is unavailable")
 
 
 class Client:
     """One run's requests. A rate refusal is waited out a few times while the
-    waits fit the run's budget; nothing else is retried, because the service
-    charges every request it admits."""
+    waits fit the run's budget, and an unavailable service is asked once more."""
 
     def __init__(self, key: str, url: str, opener, sleep=time.sleep) -> None:
         self.key = key
@@ -167,14 +143,14 @@ class Client:
         return self.call("POST", path, None, body)
 
     def call(self, method: str, path: str, query: dict | None, body: dict | None) -> dict:
-        waits, denied = 0, False
+        waits, repeated = 0, False
         while True:
             try:
                 return self.send(method, path, query, body)
             except Fault as fault:
                 limited = fault.details.get("retry_after")
-                if fault.code == "access_denied" and not denied:
-                    denied, wait = True, CAPACITY_WAIT_SECONDS
+                if fault.code == "service_unavailable" and not repeated:
+                    repeated, wait = True, UNAVAILABLE_WAIT_SECONDS
                 elif fault.code in RATE_CODES and limited is not None and waits < MAX_WAITS:
                     waits, wait = waits + 1, max(limited, 1)
                 else:
@@ -199,7 +175,7 @@ class Client:
                 raw = response.read(MAX_RESPONSE_BYTES + 1)
         except urllib.error.HTTPError as error:
             fault = refusal(error)
-            if fault.code not in UNADMITTED_CODES:
+            if fault.code not in UNCOUNTED_CODES:
                 self.requests += 1
             raise fault
         except urllib.error.URLError as error:
@@ -221,20 +197,16 @@ class Client:
         except (OSError, http.client.HTTPException) as error:
             raise Fault(
                 "unreachable",
-                f"the answer was lost ({type(error).__name__}); the request may have been"
-                " charged all the same, so check the network before running it again",
+                f"the answer was lost ({type(error).__name__}); the request may count against the"
+                " quota all the same, so check the network before running it again",
             )
         self.requests += 1
         if len(raw) > MAX_RESPONSE_BYTES:
-            raise Fault(
-                "response_invalid", f"the answer is larger than the service sends; {NOT_THE_SERVICE}"
-            )
+            raise Fault("response_invalid", UNREADABLE)
         try:
             answer = json.loads(raw)
         except ValueError:
             answer = None
         if not isinstance(answer, dict) or "data" not in answer:
-            raise Fault(
-                "response_invalid", f"the answer is not the service's JSON; {NOT_THE_SERVICE}"
-            )
+            raise Fault("response_invalid", UNREADABLE)
         return answer
