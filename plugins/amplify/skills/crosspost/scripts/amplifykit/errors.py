@@ -10,3 +10,7 @@ class Fault(Exception):
 
     def as_object(self):
         return {"code": self.code, "message": self.message, **self.details}
+
+
+class OutcomeUnknown(Fault):
+    pass

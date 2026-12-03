@@ -39,6 +39,10 @@ def media_gateway_report(lookup):
     return {"url": url, "state": state, "unset": missing}
 
 
+def outage(fault):
+    return bool(fault.details.get("trouble")) or fault.code == transport.UNAVAILABLE
+
+
 def app_token_report(lookup, url, credential, connection):
     token = lookup(APP_TOKEN_VARIABLE)
     if not token:
@@ -47,10 +51,6 @@ def app_token_report(lookup, url, credential, connection):
         return {"state": "unusable", "reason": "is not name:secret"}
     name = token.split(":", 1)[0]
     try:
-        transport.call(
-            url, token, "GET", "/v1/token", opener=connection,
-            timeout=transport.CHECK_TIMEOUT_SECONDS, token_variable=APP_TOKEN_VARIABLE,
-        )
         listed = next(
             (
                 entry for entry in account.app_tokens(url, credential, connection)
@@ -59,18 +59,29 @@ def app_token_report(lookup, url, credential, connection):
             None,
         )
     except Fault as fault:
-        if fault.details.get("trouble"):
+        if outage(fault):
             raise
         return {"state": "unusable", "error": fault.as_object()}
     reason = "is not an active token of this account" if listed is None else account.app_token_problem(listed)
-    return {"state": "unusable", "reason": reason} if reason else {"state": "working"}
+    if reason:
+        return {"state": "unusable", "reason": reason}
+    try:
+        transport.call(
+            url, token, "GET", "/v1/token", opener=connection,
+            timeout=transport.CHECK_TIMEOUT_SECONDS,
+        )
+    except Fault as fault:
+        if fault.details.get("trouble"):
+            raise
+        return {"state": "unusable", "error": fault.as_object()}
+    return {"state": "working"}
 
 
 def channel_report(url, credential, connection, channel_id):
     try:
         entry = account.channel(url, credential, connection, channel_id)
     except Fault as fault:
-        if fault.details.get("trouble"):
+        if outage(fault):
             raise
         if (fault.details.get("problem") or {}).get("code") == "CHANNEL_NOT_FOUND":
             return {"state": "gone"}
@@ -128,11 +139,11 @@ def platforms_report(targets, strategies, lookup, url, credential, connection, v
             for outcome in verify(ready, {strategy: channels[strategy]["channel"] for strategy in ready}):
                 channels[outcome["strategy"]]["verify"] = verify_entry(outcome)
         except Fault as fault:
-            if fault.details.get("trouble"):
+            if outage(fault):
                 raise
             section["error"] = fault.as_object()
         except (AttributeError, KeyError, TypeError):
-            section["error"] = transport.unexpected_shape("POST", "/v1/verify").as_object()
+            section["error"] = transport.unexpected_shape("/v1/verify").as_object()
     return section
 
 
@@ -168,7 +179,7 @@ def doctor(targets, environ, cwd, placement="post"):
         try:
             service_section["readiness"] = status["result"]["readiness"]
         except (KeyError, TypeError):
-            raise transport.unexpected_shape("GET", "/v1/status")
+            raise transport.unexpected_shape("/v1/status")
         account.check_account(url, credential, connection)
         strategies = transport.capabilities(url, credential, connection)
         report["app_token"] = app_token_report(lookup, url, credential, connection)
@@ -183,7 +194,7 @@ def doctor(targets, environ, cwd, placement="post"):
             body = build_body("verify", None, ready, channels, [], placement)
             answer = transport.call(
                 url, lookup(APP_TOKEN_VARIABLE), "POST", "/v1/verify", transport.json_payload(body),
-                opener=connection, token_variable=APP_TOKEN_VARIABLE,
+                opener=connection,
             )
             return answer["result"]["outcomes"]
 
@@ -231,7 +242,7 @@ def problems(report):
     if report["app_token"]["state"] != "working":
         found.append(f"app token {report['app_token']['state']}")
     if report["media_gateway"]["state"] in ("partial", "invalid"):
-        found.append(f"media gateway {report['media_gateway']['state']}")
+        found.append(f"images and videos {report['media_gateway']['state']}")
     section = report["platforms"]
     found += [f"unknown platform {strategy}" for strategy in section.get("unknown", [])]
     if "error" in section:

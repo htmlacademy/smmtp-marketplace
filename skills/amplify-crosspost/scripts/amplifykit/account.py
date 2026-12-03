@@ -22,9 +22,9 @@ def allowed_strategies(token_answer):
     try:
         allowed = token_answer["token"]["policy"]["allowed_strategies"]
     except (KeyError, TypeError):
-        raise transport.unexpected_shape("GET", "/v1/token")
+        raise transport.unexpected_shape("/v1/token")
     if allowed is not None and not isinstance(allowed, list):
-        raise transport.unexpected_shape("GET", "/v1/token")
+        raise transport.unexpected_shape("/v1/token")
     return allowed
 
 
@@ -41,7 +41,7 @@ def channel(url, credential, connection, channel_id):
     path = f"/v1/channels/{urllib.parse.quote(channel_id, safe='')}"
     answer = account_call(url, credential, connection, "GET", path)
     if not isinstance(answer, dict) or not isinstance(answer.get("authorizations"), list):
-        raise transport.unexpected_shape("GET", "/v1/channels/{channelId}")
+        raise transport.unexpected_shape("/v1/channels/{channelId}")
     return answer
 
 
@@ -50,7 +50,7 @@ def app_tokens(url, credential, connection):
     try:
         return list(answer["appTokens"])
     except (KeyError, TypeError):
-        raise transport.unexpected_shape("GET", "/v1/app-tokens")
+        raise transport.unexpected_shape("/v1/app-tokens")
 
 
 def app_token_problem(entry):
@@ -70,7 +70,7 @@ def issue_app_token(url, credential, connection):
     try:
         return answer["name"], f"{answer['name']}:{answer['secret']}"
     except (KeyError, TypeError):
-        raise transport.unexpected_shape("POST", "/v1/app-tokens")
+        raise transport.unexpected_shape("/v1/app-tokens")
 
 
 def revoke_app_token(url, credential, connection, name):

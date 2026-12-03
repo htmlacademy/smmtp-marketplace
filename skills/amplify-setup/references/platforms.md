@@ -1,6 +1,6 @@
 # Platform guides
 
-Read only the section for the channel at hand. Give every link and menu path as written; if the operator does not find an item, ask what they see and guide from there. Collect values in `CAPS` as Saving values in SKILL.md says, never naming the variable to the operator. The last line of each guide is what only the first post proves.
+Read only the section for the channel at hand. Give every link and menu path as written; if the operator does not find an item, ask what they see and guide from there. Collect values in `CAPS` as Saving values in SKILL.md says, naming the variable to the operator only when they type the value into the file or the keychain themselves. The last line of each guide is what only the first post proves.
 
 ## Telegram channel or group
 
@@ -70,7 +70,7 @@ First post proves: nothing.
 2. Add the bot to the channel; in a channel it needs the owner's or an administrator's right to write.
 3. `connect --to max --link <chat id>`: MAX takes the chat's numeric id.
 
-First post proves: nothing. A refusal from MAX's side goes to mail@smmtp.ru.
+First post proves: nothing. A refusal from MAX's side that is not about the bot's rights goes to mail@smmtp.ru.
 
 ## Sign-in platforms
 

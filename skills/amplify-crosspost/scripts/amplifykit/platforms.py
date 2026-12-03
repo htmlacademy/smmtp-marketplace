@@ -20,7 +20,7 @@ def connections(entry):
     try:
         return entry["capabilities"]["connections"]
     except (KeyError, TypeError):
-        raise transport.unexpected_shape("GET", "/v1/capabilities")
+        raise transport.unexpected_shape("/v1/capabilities")
 
 
 def publishing_forms(entry, placement):
@@ -92,7 +92,7 @@ def connection_fields(strategies):
             for field, name in field_variables(strategy, form).items()
         }
     except (AttributeError, KeyError, TypeError):
-        raise transport.unexpected_shape("GET", "/v1/capabilities")
+        raise transport.unexpected_shape("/v1/capabilities")
 
 
 def platform_problem(name, value, fields):
@@ -129,7 +129,6 @@ def build_body(
             "destinations": destinations,
         }
     }
-
     if operation != "verify":
         body["input"]["content"] = {
             "format": CONTENT_FORMAT,

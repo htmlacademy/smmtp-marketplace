@@ -179,7 +179,7 @@ def flow_call(url, credential, connection, method, path, body=None):
             raise Fault("connect_refused", f"{code}: {CONNECT_REFUSALS[code]}", problem=fault.details["problem"])
         raise
     if not isinstance(state, dict):
-        raise transport.unexpected_shape(method, path)
+        raise transport.unexpected_shape(path)
     return state
 
 
@@ -420,7 +420,7 @@ def complete(report, state, path, lookup, strategy, form):
         title = state["channels"][0].get("title")
         identity = state["authorization"].get("identity")
     except (AttributeError, IndexError, KeyError, TypeError):
-        raise transport.unexpected_shape("GET", "/v1/flows/{flowId}")
+        raise transport.unexpected_shape("/v1/flows/{flowId}")
     variables = list(field_variables(strategy, form).values())
     if strategy == "discord":
         variables.append(WEBHOOK_VARIABLE)

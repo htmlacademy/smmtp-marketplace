@@ -3,11 +3,13 @@ from __future__ import annotations
 import json
 import re
 import secrets
+import time
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 
 from . import settings, transport
-from .errors import Fault
+from .errors import Fault, OutcomeUnknown
 from .platforms import build_body, takes_threads
 from .settings import (
     APP_TOKEN_VARIABLE,
@@ -38,10 +40,19 @@ CHUNK_BYTES = 1024 * 1024
 MEDIA_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,127}")
 
 UNREPORTED_CHANGES = {"blocked", "textual_fallback", "unwrapped"}
+UPLOAD_REASONS = {
+    "gateway_not_configured": "media_not_configured",
+    "gateway_item_rejected": "file_rejected",
+    "gateway_unattempted": "file_not_used",
+}
 OPERATIONS = {"preview": "analyze", "publish": "publish"}
 TARGET_STATES = {"preview": "ready", "publish": "published"}
-
 PUBLISH_WAIT_SECONDS = 300
+PUBLISH_SECONDS = 600
+POLL_SECONDS = 10
+POLL_FAILURES = 6
+RUN_KEY = re.compile(r"[0-9a-f]{32}")
+NOT_READY = {"RUN_BUSY", "RUN_NOT_FOUND"}
 
 
 def read_post(folder):
@@ -59,7 +70,7 @@ def read_media(paths):
     if len(paths) > MEDIA_MAXIMUM_COUNT:
         raise Fault(
             "media_too_many",
-            f"{len(paths)} files, over the service's {MEDIA_MAXIMUM_COUNT} per post; attach fewer,"
+            f"{len(paths)} files, over the {MEDIA_MAXIMUM_COUNT} per post; attach fewer,"
             " nothing was sent",
         )
     media = []
@@ -84,8 +95,8 @@ def read_media(paths):
         if size > MEDIA_MAXIMUM_BYTES or total > MEDIA_MAXIMUM_BYTES:
             raise Fault(
                 "media_too_large",
-                f"{path} brings the media to {total} bytes, over the service's"
-                f" {MEDIA_MAXIMUM_BYTES}; attach a smaller or shorter file, nothing was sent",
+                f"{path} brings the media to {total} bytes, over the"
+                f" {MEDIA_MAXIMUM_BYTES} per post; attach a smaller or shorter file, nothing was sent",
             )
         part = f"media-{index}"
         media.append({"id": part, "part": part, "kind": kind, "path": path, "size": size})
@@ -196,6 +207,14 @@ def encode(body, media, gateway):
     return Stream(pieces), f"multipart/form-data; boundary={boundary}"
 
 
+def shown_details(item):
+    details = item.get("details", {})
+    reason = details.get("reason")
+    if isinstance(reason, str) and reason.startswith("gateway_"):
+        return {"reason": UPLOAD_REASONS.get(reason, transport.UNAVAILABLE)}
+    return details
+
+
 def coded(items, files):
     found = []
     for item in items:
@@ -203,7 +222,7 @@ def coded(items, files):
         subject = item.get("subject") or {}
         if subject.get("kind") == "media":
             entry["file"] = files.get(subject.get("id"))
-        entry["details"] = item.get("details", {})
+        entry["details"] = shown_details(item)
         found.append(entry)
     return found
 
@@ -261,7 +280,7 @@ def summarise(command, result, media):
                 {
                     "subject": {key: value for key, value in (change.get("subject") or {}).items() if key != "range"},
                     "class": change.get("class"),
-                    "details": change.get("details", {}),
+                    "details": shown_details(change),
                 }
                 for change in other_changes
             ]
@@ -270,7 +289,7 @@ def summarise(command, result, media):
                 {
                     "file": files.get(change["subject"].get("id")),
                     "class": change.get("class"),
-                    "details": change.get("details", {}),
+                    "details": shown_details(change),
                 }
                 for change in media_changes
             ]
@@ -293,9 +312,88 @@ def text_was_cut(entry):
     return any(change["details"].get("reason") == "text_truncated" for change in entry.get("changes", []))
 
 
+def run_status(answer, path):
+    try:
+        return answer["run"]["status"]
+    except (KeyError, TypeError):
+        raise transport.unexpected_shape(path)
+
+
+def passing(fault):
+    return (
+        "trouble" in fault.details
+        or fault.code in (transport.UNAVAILABLE, "response_invalid")
+        or fault.details.get("problem", {}).get("code") in NOT_READY
+    )
+
+
+def next_check(answer):
+    try:
+        checks = [
+            datetime.fromisoformat(outcome["progress"]["nextCheckAt"].replace("Z", "+00:00")).timestamp()
+            for outcome in answer["result"]["outcomes"]
+            if outcome["state"] == "pending"
+        ]
+        return min(checks) - time.time()
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return 0
+
+
+def follow(send, key, body, answer, deadline):
+    path = transport.RUNS_PATH + key
+    failures = 0
+    while True:
+        refusal = None
+        try:
+            latest = send("GET", path)
+            status, answer = run_status(latest, path), latest
+            if status == "active":
+                wait = max(0, min(PUBLISH_WAIT_SECONDS, int(deadline - time.monotonic())))
+                latest = send(
+                    "POST", f"{path}/resume", transport.json_payload(body), {"Prefer": f"wait={wait}"}
+                )
+                status, answer = run_status(latest, path), latest
+            failures = 0
+        except Fault as fault:
+            refusal, status = fault, None
+            failures += 1
+        if status == "closed" or failures == POLL_FAILURES or (refusal and not passing(refusal)):
+            return answer, refusal
+        pause = max(POLL_SECONDS, next_check(answer))
+        if time.monotonic() + pause > deadline:
+            return answer, refusal
+        time.sleep(pause)
+
+
+def publish(send, body, payload, key):
+    deadline = time.monotonic() + PUBLISH_SECONDS
+    answer, unknown = None, None
+    if key is None:
+        key = secrets.token_hex(16)
+        headers = {"Idempotency-Key": key, "Prefer": f"wait={PUBLISH_WAIT_SECONDS}"}
+        try:
+            latest = send("POST", transport.PUBLISH_PATH, payload, headers)
+            if run_status(latest, transport.PUBLISH_PATH) == "closed":
+                return latest, key, {}
+            answer = latest
+        except OutcomeUnknown as fault:
+            unknown = fault
+    answer, refusal = follow(send, key, body, answer, deadline)
+    if answer is None or answer.get("result") is None:
+        fault = unknown or refusal or Fault(
+            "result_missing", "the result is not known" + transport.PUBLISH_ADVICE
+        )
+        fault.details["run"] = key
+        raise fault
+    if answer["run"]["status"] == "closed":
+        return answer, key, {}
+    stopped = {"error": refusal.as_object()} if refusal and not passing(refusal) else {}
+    return answer, key, {"run": key, **stopped}
+
+
 def run(
     command, folder, targets, media_paths, environ, cwd, placement="post", telegram_format="regular",
-    thread=False,
+    thread=False, run_key=None,
 ):
     targets = list(dict.fromkeys(targets))
     markdown = read_post(folder)
@@ -310,7 +408,7 @@ def run(
     connection = transport.opener(cafile)
     url, token = transport.service(lookup, APP_TOKEN_VARIABLE)
 
-    strategies = transport.capabilities(url, token, connection, APP_TOKEN_VARIABLE)
+    strategies = transport.capabilities(url, token, connection)
     unknown = [strategy for strategy in targets if strategy not in strategies]
     if unknown:
         raise Fault(
@@ -334,12 +432,11 @@ def run(
     if media:
         answer = transport.call(
             url, token, "GET", "/v1/token", opener=connection, timeout=transport.CHECK_TIMEOUT_SECONDS,
-            token_variable=APP_TOKEN_VARIABLE,
         )
         try:
             policy = answer["token"]["policy"]
         except (KeyError, TypeError):
-            raise transport.unexpected_shape("GET", "/v1/token")
+            raise transport.unexpected_shape("/v1/token")
         check_media_limits(media, policy)
 
     operation = OPERATIONS[command]
@@ -350,22 +447,19 @@ def run(
     }
     body = build_body(operation, markdown, targets, channels, media, placement, telegram_format, threaded)
     gateway = media_gateway(lookup) if media else None
+    payload = encode(body, media, gateway)
 
-    headers = (
-        {"Idempotency-Key": secrets.token_hex(16), "Prefer": f"wait={PUBLISH_WAIT_SECONDS}"}
-        if command == "publish"
-        else None
-    )
-    answer = transport.call(
-        url, token, "POST", path, encode(body, media, gateway), opener=connection, headers=headers,
-        token_variable=APP_TOKEN_VARIABLE,
-    )
-    if command == "publish" and isinstance(answer, dict) and answer.get("result", {}) is None:
-        raise Fault(
-            "result_missing",
-            "POST /v1/publish answered before the service saved a result"
-            + transport.PUBLISH_ADVICE,
+    def send(method, path, payload=None, headers=None):
+        timeout = transport.CHECK_TIMEOUT_SECONDS if method == "GET" else transport.TIMEOUT_SECONDS
+        return transport.call(
+            url, token, method, path, payload, opener=connection, timeout=timeout, headers=headers,
         )
+
+    unfinished = {}
+    if command == "publish":
+        answer, run_key, unfinished = publish(send, body, payload, run_key)
+    else:
+        answer = send("POST", path, payload)
     try:
         destinations = summarise(command, answer.get("result", {}), media)
         for entry in destinations:
@@ -375,5 +469,8 @@ def run(
                 entry["thread_available"] = True
         ok = outcome_ok(command, destinations, missing)
     except (AttributeError, KeyError, TypeError):
-        raise transport.unexpected_shape("POST", path)
-    return {"ok": ok, "destinations": destinations}
+        fault = transport.unexpected_shape(path)
+        if run_key:
+            fault.details["run"] = run_key
+        raise fault
+    return {"ok": ok and not unfinished, "destinations": destinations, **unfinished}

@@ -19,7 +19,8 @@ from amplifykit.doctor import doctor, problems
 from amplifykit.errors import Fault
 from amplifykit.planning import plan
 from amplifykit.platforms import PLACEMENTS, TELEGRAM_FORMATS
-from amplifykit.publication import TARGET_STATES, run
+from amplifykit.publication import RUN_KEY, TARGET_STATES, run
+from amplifykit.transport import UNAVAILABLE
 
 HELP = """\
 variables:
@@ -35,7 +36,7 @@ variables:
                                TELEGRAM_BOT_TOKEN or DISCORD_WEBHOOK_URL;
                                connect empties it once connected
   AMPLIFY_MEDIA_GATEWAY_URL, AMPLIFY_MEDIA_GATEWAY_TOKEN
-                               media gateway; without both, media is left out
+                               for images and videos; left out without both
   AMPLIFY_REST_SECRET_COMMAND  prints one variable's value, {name} replaced by
                                its name; no shell; non-zero exit means unset.
                                macOS: security find-generic-password -s {name} -w
@@ -46,13 +47,15 @@ output:
   One JSON object on stdout; when ok is false, stderr carries one line. A
   failed command is {"ok": false, "error": {"code", "message", ...}}, message
   saying what to do; doctor, a connect stop and destinations report in their
-  own fields. error.trouble: service (the service or a platform is failing,
-  the setup is fine) or network (this computer cannot reach the service).
+  own fields. error.code service_unavailable: the service is unavailable,
+  nothing more is known. error.trouble: service (the service or a platform is
+  failing, the setup is fine) or network (this computer cannot reach the
+  service).
 
 exit status:
   0  ok is true
-  1  a command failed, doctor hit error.trouble, or a platform did not reach
-     ready or published
+  1  a command failed, doctor hit service_unavailable or error.trouble, or a
+     platform did not reach ready or published
   2  invalid command line
   3  doctor found the setup incomplete, or connect stopped for the operator
 
@@ -73,7 +76,8 @@ Run "amplify.py <command> --help" for the fields of a command.
 
 PREVIEW_HELP = """\
 Show how the post lands on each platform, publishing nothing. Stops with an
-error naming amplify-setup when publishing is not set up.
+error naming amplify-setup when publishing is not set up. With a video it may
+run for 10 minutes.
 
 post:
   --post is a folder holding index.md. --media attaches JPEG, PNG, WebP, GIF,
@@ -118,7 +122,11 @@ output:
     changes           what the platform changes beyond formatting: subject,
                       class, details. details.reason text_truncated carries
                       details.truncated: unit, value (original), maximum
-    media             attached files left out or changed: file, class, details
+    media             attached files left out or changed: file, class, details.
+                      details.reason of a file that was not uploaded:
+                      media_not_configured, file_rejected (this file was
+                      refused), file_not_used (the platform took another
+                      file) or service_unavailable
     pending_checks    what only publishing can prove: code, file, details
     missing           channel variable of a platform not connected
     measurements      when blocked: field, unit, value, maximum
@@ -128,15 +136,24 @@ output:
 
 PUBLISH_HELP = """\
 Publish the post to each platform's channel; nothing is sent while any lacks
-one. Arguments as in preview --help. May run for 10 minutes. Never retries:
-after a lost answer the post may already be out.
+one. Arguments as in preview --help. Waits until every platform has the post
+or refused it, and after a lost answer asks the service what happened; may run
+for 10 minutes. Never sends a post twice, but a second publish without --run
+does.
+
+--run:
+  Finishes an earlier publish that gave run or error.run: sends what was still
+  to go out and reports the outcome. The post and the other arguments stay as
+  they were.
 
 output:
+  run           key for --run while a platform is still pending
+  error         beside destinations: why a pending platform cannot go on
   destinations, one per --to:
     platform
     state   published, partial (a thread with only its first posts out),
-            pending (not confirmed yet), indeterminate (may be out), blocked,
-            failed or cancelled
+            pending (not finished; --run finishes it), indeterminate (may be
+            out), blocked, failed or cancelled
     url     the post or a thread's first post; on a published post, null
             means the platform gave none
     parts   the thread, per post: index, url, state confirmed (out), possible
@@ -202,9 +219,9 @@ posted. Runs the platform's steps until done or until the operator has to act,
 then stops with next and flow. Continue with --flow and the same --to,
 --placement, --form and --link. A flow expires after 15 minutes.
 
---link takes the operator's link or address as given. A private Telegram
-channel's invite link finds the channel that made the bot an administrator
-within the last day.
+--link takes the operator's link or address as given; a VK story and MAX need
+the numeric ID in it. A private Telegram channel's invite link finds the
+channel that made the bot an administrator within the last day.
 
 steps:
   fields    sends the values plan lists as asks
@@ -251,11 +268,11 @@ nothing.
 checks:
   AMPLIFY_REST_URL, AMPLIFY_MEDIA_GATEWAY_URL   https root, no path or user
   AMPLIFY_REST_ACCOUNT                          account name as issued
-  AMPLIFY_REST_SECRET                           32 characters as issued; an
-                                                account:secret line fills both
+  AMPLIFY_REST_SECRET                           as issued; an account:secret
+                                                line fills both
   AMPLIFY_REST_APP_TOKEN                        an issued app token
   AMPLIFY_MEDIA_GATEWAY_TOKEN                   visible ASCII
-  AMPLIFY_CHANNEL_<PLATFORM>                    ch_...
+  AMPLIFY_CHANNEL_<PLATFORM>                    as connect writes it
   AMPLIFY_REST_SECRET_COMMAND                   parses and contains {name}
   SSL_CERT_FILE                                 a bundle that loads
   DISCORD_WEBHOOK_URL                           a whole webhook URL
@@ -365,7 +382,18 @@ def build_parser():
             "--thread", action="store_true",
             help="publish a text too long for one post as a thread; off by default",
         )
+        if name == "publish":
+            command.add_argument(
+                "--run", type=run_key, metavar="KEY",
+                help="unfinished publish to finish; none by default",
+            )
     return parser
+
+
+def run_key(text):
+    if RUN_KEY.fullmatch(text):
+        return text
+    raise argparse.ArgumentTypeError(f"not a key publish gave: {text!r}")
 
 
 def add_placement(command, summary):
@@ -399,7 +427,8 @@ def exit_status(command, envelope):
         return 0
     if command not in ("doctor", "connect") or "error" in envelope:
         return 1
-    return 1 if ((envelope.get("service") or {}).get("error") or {}).get("trouble") else 3
+    error = (envelope.get("service") or {}).get("error") or {}
+    return 1 if error.get("trouble") or error.get("code") == UNAVAILABLE else 3
 
 
 def main(argv=None, environ=None, cwd=None):
@@ -427,6 +456,7 @@ def main(argv=None, environ=None, cwd=None):
             envelope = run(
                 arguments.command, arguments.post, arguments.to, arguments.media, environ, cwd,
                 arguments.placement, arguments.telegram_format, arguments.thread,
+                getattr(arguments, "run", None),
             )
     except Fault as fault:
         envelope = {"ok": False, "error": fault.as_object()}

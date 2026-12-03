@@ -110,25 +110,25 @@ def header_problem(value):
 def service_token_problem(value):
     if SERVICE_TOKEN.fullmatch(value):
         return None
-    return "is not an app token the service issued"
+    return "does not look as issued"
 
 
 def account_problem(value):
     if ACCOUNT_NAME.fullmatch(value):
         return None
-    return "must be the account name as issued: lower-case Latin letters, digits and . _ -"
+    return "must be the account name as issued"
 
 
 def account_secret_problem(value):
     if ACCOUNT_SECRET.fullmatch(value):
         return None
-    return "must be the secret as issued: 32 characters, lower-case Latin letters and digits 2 to 7"
+    return "must be the secret as issued"
 
 
 def channel_problem(value):
     if CHANNEL_ID.fullmatch(value):
         return None
-    return "must be a channel ID, ch_ and 26 characters"
+    return "must be a channel ID as connect writes it"
 
 
 def webhook_problem(value):

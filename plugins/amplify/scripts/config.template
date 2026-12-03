@@ -12,7 +12,7 @@ AMPLIFY_REST_SECRET=
 # The app token that publishes; amplify.py app-token writes it.
 AMPLIFY_REST_APP_TOKEN=
 
-# Media gateway for images and videos: both or neither.
+# For images and videos: both or neither.
 AMPLIFY_MEDIA_GATEWAY_URL=
 AMPLIFY_MEDIA_GATEWAY_TOKEN=
 

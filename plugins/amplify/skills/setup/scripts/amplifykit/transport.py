@@ -10,11 +10,10 @@ import ssl
 import urllib.error
 import urllib.request
 
-from .errors import Fault
+from .errors import Fault, OutcomeUnknown
 from .settings import (
     ACCOUNT_CREDENTIALS,
     ACCOUNT_VARIABLE,
-    APP_TOKEN_VARIABLE,
     CERTIFICATE_VARIABLE,
     CONFIG_PATH,
     HEADER_SAFE,
@@ -23,11 +22,15 @@ from .settings import (
     URL_VARIABLE,
 )
 
-
 TIMEOUT_SECONDS = 620
 CHECK_TIMEOUT_SECONDS = 30
 PUBLISH_PATH = "/v1/publish"
-PUBLISH_ADVICE = "; the post may already be published, check the platform before publishing again"
+UNAVAILABLE = "service_unavailable"
+PUBLISH_ADVICE = (
+    "; the post may already be published: add --run with error.run to this command to learn the"
+    " outcome, and never run it without --run"
+)
+RUNS_PATH = "/v1/run/"
 SERVICE_TROUBLE = (
     "; temporary trouble on the service's side, not in the operator's setup: change nothing, run"
     " the same command once more in a minute, and if it repeats tell the operator to try again later"
@@ -54,22 +57,28 @@ TOKEN_ADMISSION = {
     "TOKEN_FEATURE_DENIED": "the account may not use this operation; whoever gave the operator access allows it",
     "TOKEN_MEDIA_FILE_TOO_LARGE": "a file is over the account's limit for one file; attach a smaller or shorter one, or whoever gave the operator access raises the limit",
     "TOKEN_MEDIA_REQUEST_TOO_LARGE": "the files are over the account's limit for one request; attach fewer or smaller files, or whoever gave the operator access raises the limit",
-    "TOKEN_ROLE_DENIED": f"the saved credentials do not fit this call: {ACCOUNT_CREDENTIALS} connect channels and {APP_TOKEN_VARIABLE} publishes; the amplify:setup skill sets them",
 }
 
 
 TOKEN_RUNNING = {
     "TOKEN_DAILY_QUOTA_EXCEEDED": "the account's daily publication quota is spent",
     "TOKEN_MONTHLY_QUOTA_EXCEEDED": "the account's monthly publication quota is spent",
-    "TOKEN_POLICY_UNAVAILABLE": "the service cannot read the account's limits right now",
-    "TOKEN_POLICY_CAPACITY_EXCEEDED": "the service cannot count the account's publications right now",
+    "TOKEN_POLICY_UNAVAILABLE": "the account's limits cannot be checked right now",
+    "TOKEN_POLICY_CAPACITY_EXCEEDED": "the account's limits cannot be checked right now",
 }
 
 CHANNEL_REFUSALS = {
-    "CHANNEL_NOT_FOUND": "a platform's channel is gone from the service",
-    "CHANNEL_SUBJECT_MISMATCH": "a platform's channel belongs to another client of the account",
+    "CHANNEL_NOT_FOUND": "a platform's channel is not connected any more",
     "CHANNEL_AUTHORIZATION_MISSING": "a platform's channel is not connected for this placement",
     "CHANNEL_REAUTH_REQUIRED": "the platform rejected a channel's connection",
+}
+RUN_REFUSALS = {
+    "RUN_NOT_FOUND": "the service shows no such publication; check the platform before publishing again",
+    "RUN_EXPIRED": "the service no longer follows this publication; check the platform before publishing again",
+    "RUN_INPUT_MISMATCH": "the post or an argument differs from the one published; put it back and run the command again",
+    "RUN_CONFLICT": "the post or an argument differs from the one published; put it back and run the command again",
+    "RUN_CREDENTIAL_MISMATCH": "a platform's channel is disconnected or belongs to another account; the amplify:setup skill connects the same account again, then run the command again",
+    "MEDIA_SOURCE_MISSING": "the publication stopped before the files were sent on; check the platform before publishing again",
 }
 CERTIFICATE_BUNDLES = (
     "/etc/ssl/cert.pem",
@@ -131,10 +140,10 @@ def service(lookup, variable=None):
     if not SERVICE_TOKEN.fullmatch(token):
         raise Fault(
             "token_invalid",
-            f"{variable} is not an app token the service issued; the amplify:setup skill issues a new one"
+            f"{variable} does not look as issued; the amplify:setup skill issues a new one"
             if variable
             else f"{ACCOUNT_CREDENTIALS} do not look as issued: ask the operator to paste the account"
-            " name and the 32-character secret again, as whoever gave them access sent them",
+            " name and the secret again, as whoever gave them access sent them",
         )
     return url.rstrip("/"), token
 
@@ -178,6 +187,8 @@ def refusal_advice(path, status, problem, retry_after=None):
             f"; {CHANNEL_REFUSALS[code]}: the amplify:setup skill connects it again"
             + ("; nothing was published" if publishing else "")
         )
+    if path.startswith(RUNS_PATH) and code in RUN_REFUSALS:
+        return f"; {RUN_REFUSALS[code]}"
     if publishing and code in NOT_STARTED:
         return "; nothing was published, so publishing again later posts it once"
     if publishing and (code in STARTED or temporary(status, code)):
@@ -197,9 +208,14 @@ def network_trouble(reason):
     return isinstance(reason, OSError) and reason.errno in NETWORK_ERRNOS
 
 
+def lost(path, code, message, advice="", **details):
+    if path == PUBLISH_PATH:
+        return OutcomeUnknown(code, message + PUBLISH_ADVICE, **details)
+    return Fault(code, message + advice, **details)
+
+
 def call(
     url, token, method, path, payload=None, opener=OPENER, timeout=TIMEOUT_SECONDS, headers=None,
-    token_variable=ACCOUNT_CREDENTIALS,
 ):
     basic = base64.b64encode(token.encode("ascii")).decode("ascii")
     headers = {"Authorization": f"Basic {basic}", "Accept": "application/json", **(headers or {})}
@@ -209,7 +225,6 @@ def call(
         if not isinstance(data, bytes):
             headers["Content-Length"] = str(len(data))
     request = urllib.request.Request(url + path, data=data, headers=headers, method=method)
-    advice = PUBLISH_ADVICE if path == PUBLISH_PATH else ""
     try:
         with opener.open(request, timeout=timeout) as response:
             raw = response.read()
@@ -220,74 +235,51 @@ def call(
             problem = None
         finally:
             error.close()
-        message = f"{method} {path} answered {error.code}"
         code = problem.get("code") if isinstance(problem, dict) else None
-
-        if error.code == 404 and problem is None:
-            message += f"; the service accepts no such credentials: {token_variable} or {URL_VARIABLE} is wrong" + (
-                "; the amplify:setup skill issues a new one"
-                if token_variable == APP_TOKEN_VARIABLE
-                else "; the operator checks the account name and secret with whoever gave them access"
-            )
-        elif error.code == 404 and code in (None, "ROUTE_NOT_FOUND"):
-            message += f"; the credentials work and the route is missing: {URL_VARIABLE} must be the service root, without a path"
-        elif 300 <= error.code < 400:
-            message += (
-                f"; this script follows no redirect with credentials, so the amplify:setup skill"
-                f" sets {URL_VARIABLE} to the service's final https URL"
-            )
-        else:
-            message += refusal_advice(path, error.code, problem, (error.headers or {}).get("Retry-After"))
+        if not isinstance(code, str):
+            raise lost(path, UNAVAILABLE, "the service is unavailable")
+        advice = refusal_advice(path, error.code, problem, (error.headers or {}).get("Retry-After"))
         details = {"problem": problem}
         if temporary(error.code, code):
             details["trouble"] = "service"
-        raise Fault("service_rejected", message, **details)
+        kind = OutcomeUnknown if advice == PUBLISH_ADVICE else Fault
+        raise kind("service_rejected", f"the service refused the call ({code})" + advice, **details)
     except urllib.error.URLError as error:
         reason = error.reason
-        message = f"{method} {path} failed: {reason}"
+        message = f"no connection to the service: {reason}"
         if isinstance(reason, ssl.SSLCertVerificationError):
             raise Fault("service_unreachable", f"{message}; {certificate_advice()}")
         if network_trouble(reason):
             raise Fault("service_unreachable", message + NETWORK_TROUBLE, trouble="network")
-        raise Fault("service_unreachable", message + (advice or SERVICE_TROUBLE), trouble="service")
+        raise lost(path, "service_unreachable", message, SERVICE_TROUBLE, trouble="service")
     except (OSError, http.client.HTTPException) as error:
-        raise Fault(
-            "service_unreachable",
-            f"{method} {path} lost the answer: {type(error).__name__}" + (advice or SERVICE_TROUBLE),
+        raise lost(
+            path, "service_unreachable", f"the answer was lost: {type(error).__name__}", SERVICE_TROUBLE,
             trouble="service",
         )
     if not raw:
         return None
     try:
         return json.loads(raw)
-    except ValueError as error:
-        raise Fault(
-            "response_invalid",
-            f"{method} {path} did not answer JSON ({error})"
-            + (advice or f"; check that {URL_VARIABLE} is the service's address"),
-        )
+    except ValueError:
+        raise unexpected_shape(path)
 
 
-def unexpected_shape(method, path):
-    return Fault(
-        "response_invalid",
-        f"{method} {path} answered JSON of an unexpected shape"
-        + (PUBLISH_ADVICE if path == PUBLISH_PATH else "")
-        + f"; check that {URL_VARIABLE} is the service's address",
-    )
+def unexpected_shape(path):
+    return lost(path, "response_invalid", "the answer cannot be read", "; try again later")
 
 
 def strategies(capabilities):
     try:
         return {entry["id"]: entry for entry in capabilities["result"]["strategies"]}
     except (AttributeError, KeyError, TypeError):
-        raise unexpected_shape("GET", "/v1/capabilities")
+        raise unexpected_shape("/v1/capabilities")
 
 
-def capabilities(url, token, connection, token_variable=ACCOUNT_CREDENTIALS):
+def capabilities(url, token, connection):
     return strategies(
         call(
             url, token, "GET", "/v1/capabilities", opener=connection,
-            timeout=CHECK_TIMEOUT_SECONDS, token_variable=token_variable,
+            timeout=CHECK_TIMEOUT_SECONDS,
         )
     )
