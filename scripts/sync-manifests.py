@@ -2,6 +2,7 @@
 """Derive every manifest from the hand-edited `plugins/<name>/plugin.json`.
 
   plugins/<name>/.claude-plugin/plugin.json   Claude Code manifest
+  plugins/<name>/.mcp.json                    Claude MCP servers, from plugins/<name>/mcp.json
   .claude-plugin/marketplace.json             version, description, displayName, category per entry
   .agents/plugins/marketplace.json            Codex catalog
 
@@ -48,9 +49,16 @@ PORTABLE_NAME_RE = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9]
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+")
 
 CODEX_NAMESPACE = "com.openai"
+# Codex reads the portable root `mcp.json`; Claude Code and Cowork read `.mcp.json`.
+MCP_SOURCE = "mcp.json"
+CLAUDE_MCP = ".mcp.json"
+# Portable transport names that Claude spells differently.
+CLAUDE_TRANSPORTS = {"streamable-http": "http"}
 OBSOLETE_OVERLAY = Path(".codex-plugin") / "plugin.json"
-# Codex requires a value and offers no "never"; no plugin here prompts at install.
+# Codex requires a value and offers no "never". A plugin with a remote MCP server
+# signs in right after install, whatever the policy says; the rest never prompt.
 CODEX_AUTHENTICATION = "ON_USE"
+CODEX_AUTHENTICATION_REMOTE = "ON_INSTALL"
 
 
 def load(path: Path) -> dict:
@@ -66,7 +74,7 @@ def interface(source: dict) -> dict:
 
 
 def claude_manifest(source: dict) -> dict:
-    """Portable fields plus `displayName`, which the closed portable schema lacks."""
+    """Portable fields plus `displayName` and `privacyPolicyUrl`, which the closed portable schema lacks."""
     manifest: dict = {"$schema": CLAUDE_SCHEMA, "name": source["name"]}
     if display_name := interface(source).get("displayName"):
         manifest["displayName"] = display_name
@@ -77,7 +85,21 @@ def claude_manifest(source: dict) -> dict:
         if field == "author" and isinstance(value, dict):
             value = {key: value[key] for key in AUTHOR_FIELDS if key in value}
         manifest[field] = value
+    # `claude plugin validate` asks for it on a plugin with a remote MCP server.
+    if privacy := interface(source).get("privacyPolicyURL"):
+        manifest["privacyPolicyUrl"] = privacy
     return manifest
+
+
+def claude_mcp(portable: dict) -> dict:
+    """The portable servers without `$schema`, with Claude's transport names."""
+    servers = {}
+    for name, server in portable.get("mcpServers", {}).items():
+        entry = dict(server)
+        if "type" in entry:
+            entry["type"] = CLAUDE_TRANSPORTS.get(entry["type"], entry["type"])
+        servers[name] = entry
+    return {"mcpServers": servers}
 
 
 def catalog_entry(entry: dict, source: dict) -> dict:
@@ -98,7 +120,12 @@ def entry_order(entry: dict) -> list[str]:
     ]
 
 
-def codex_catalog(catalog: dict) -> dict:
+def has_remote_server(portable: dict) -> bool:
+    return any(isinstance(server, dict) and "url" in server
+               for server in portable.get("mcpServers", {}).values())
+
+
+def codex_catalog(catalog: dict, remote: set[str]) -> dict:
     """The Codex catalog; its shelf shows the marketplace name as is."""
     entries = []
     for entry in catalog["plugins"]:
@@ -107,7 +134,8 @@ def codex_catalog(catalog: dict) -> dict:
             "source": {"source": "local", "path": entry["source"]},
             "policy": {
                 "installation": "AVAILABLE",
-                "authentication": CODEX_AUTHENTICATION,
+                "authentication": (CODEX_AUTHENTICATION_REMOTE if entry["name"] in remote
+                                   else CODEX_AUTHENTICATION),
             },
         }
         if category := entry.get("category"):
@@ -212,6 +240,16 @@ def sync(*, check_only: bool, level: str) -> int:
     for name in sorted(sources.keys() - catalogued):
         errors.append(f"{CATALOG.name}: plugins/{name} is not catalogued")
 
+    portable_mcp: dict[str, dict] = {}
+    for name in sorted(sources):
+        path = PLUGINS_DIR / name / MCP_SOURCE
+        if not path.is_file():
+            continue
+        try:
+            portable_mcp[name] = load(path)
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"plugins/{name}/{MCP_SOURCE}: unreadable ({exc})")
+
     if report(errors):
         return 1
 
@@ -222,6 +260,17 @@ def sync(*, check_only: bool, level: str) -> int:
             check_only=check_only,
             drift=drift,
         )
+        claude_servers = PLUGINS_DIR / name / CLAUDE_MCP
+        if name in portable_mcp:
+            reconcile(claude_servers, claude_mcp(portable_mcp[name]), check_only=check_only, drift=drift)
+        elif claude_servers.exists():
+            label = claude_servers.relative_to(REPO_ROOT).as_posix()
+            if check_only:
+                drift.append(label)
+                print(f"  orphan   {label}")
+            else:
+                claude_servers.unlink()
+                print(f"  removed  {label} (no {MCP_SOURCE})")
 
     updated = dict(catalog)
     updated["plugins"] = [catalog_entry(entry, sources[entry["name"]]) for entry in catalog["plugins"]]
@@ -229,7 +278,8 @@ def sync(*, check_only: bool, level: str) -> int:
         updated["version"] = bump(catalog["version"], level)
         print(f"  bumped   marketplace version {catalog['version']} → {updated['version']} ({level})")
     reconcile(CATALOG, updated, check_only=check_only, drift=drift)
-    reconcile(CODEX_CATALOG, codex_catalog(updated), check_only=check_only, drift=drift)
+    remote = {name for name, portable in portable_mcp.items() if has_remote_server(portable)}
+    reconcile(CODEX_CATALOG, codex_catalog(updated, remote), check_only=check_only, drift=drift)
 
     if check_only and drift:
         print(

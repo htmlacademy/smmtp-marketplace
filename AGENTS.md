@@ -6,6 +6,8 @@ Public plugin marketplace `smmtp` for Codex, Claude Code and Claude Cowork; ever
 
 ```
 plugins/<p>/plugin.json                       source of truth (Agent Plugins 1.0.0), hand-edited
+plugins/<p>/mcp.json                          MCP servers (Agent Plugins 1.0.0), hand-edited, read by Codex
+plugins/<p>/.mcp.json                         generated Claude Code and Cowork copy of mcp.json
 plugins/<p>/scripts/                          plugin scripts, hand-edited
 plugins/<p>/skills/<s>/SKILL.md               skill
 plugins/<p>/skills/<s>/agents/openai.yaml     Codex skill card, required
@@ -22,6 +24,7 @@ Never edit generated files; CI fails on drift.
 ## Invariants
 
 - Codex metadata lives in `plugin.json` under `extensions.com.openai.interface`; `displayName` and `category` propagate from there. Never create `.codex-plugin/plugin.json`: Codex ignores it once the root manifest has `extensions.com.openai`.
+- MCP servers live only in `mcp.json`: remote `streamable-http` with a literal https `url` and nothing else. The client runs the sign-in itself, so no headers, OAuth client or callback port.
 - A skill calls its scripts from its own directory: `${CLAUDE_SKILL_DIR}/scripts/...` in `allowed-tools`, `<skill directory>/scripts/...` in the body (Codex does not substitute variables).
 - Plugin skills carry `metadata.internal: true` so `npx skills` lists only the standalone `<p>-<s>` copies; `sync-skills.py` rewrites `<p>:<s>` references in them.
 - Removing or renaming a plugin requires a `renames` entry in the same change.

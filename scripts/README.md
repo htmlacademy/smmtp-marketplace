@@ -4,8 +4,8 @@ Repository tooling, stdlib Python only. Plugin scripts live in `plugins/<name>/s
 
 | Script | Owns |
 |---|---|
-| `validate-plugins.py` | `plugins/` structure: manifests, frontmatter, Codex cards, tracked junk |
-| `sync-manifests.py` | Claude manifests, catalog entries, Codex catalog |
+| `validate-plugins.py` | `plugins/` structure: manifests, MCP servers, frontmatter, Codex cards, tracked junk |
+| `sync-manifests.py` | Claude manifests and MCP servers, catalog entries, Codex catalog |
 | `sync-skills.py` | script copies inside skills, standalone skills in `skills/` |
 | `check-bump.py` | version bumps for changed plugins and catalog entries |
 
@@ -13,9 +13,12 @@ Repository tooling, stdlib Python only. Plugin scripts live in `plugins/<name>/s
 
 ```
 plugins/<name>/.claude-plugin/plugin.json   from plugins/<name>/plugin.json
+plugins/<name>/.mcp.json                    from plugins/<name>/mcp.json
 .claude-plugin/marketplace.json             version, description, displayName, category
 .agents/plugins/marketplace.json            whole file
 ```
+
+`.mcp.json` is `mcp.json` without `$schema`, with `streamable-http` spelled `http`; without `mcp.json` it is removed. The Claude manifest takes `displayName` from the Codex `interface`, and `privacyPolicyUrl` from its `privacyPolicyURL`. In the Codex catalog a plugin with a remote MCP server gets `authentication: ON_INSTALL`, since Codex signs in to it right after install; every other plugin gets `ON_USE`.
 
 ```bash
 python3 scripts/sync-manifests.py           # write; minor catalog bump if an entry changed
@@ -54,7 +57,7 @@ Compares the working tree with the merge base. A plugin absent at the base is sk
 python3 scripts/validate-plugins.py
 ```
 
-Errors: unreadable manifest, non-portable `$schema`, invalid or reserved name, non-semver version, missing required field or `interface.displayName`/`category`; frontmatter that is malformed, has an unknown key, a `name` not matching its directory, or a `description` that is not a single-line unquoted scalar of at most 200 characters without `: ` and em or en dashes; missing or malformed `agents/openai.yaml`; tracked `__pycache__`, `.pyc`, `.DS_Store`.
+Errors: unreadable manifest, non-portable `$schema`, invalid or reserved name, non-semver version, missing required field or `interface.displayName`/`category`; an `mcp.json` with another `$schema`, no server, or a server that is not `streamable-http` with a literal https `url` and no other key; frontmatter that is malformed, has an unknown key, a `name` not matching its directory, or a `description` that is not a single-line unquoted scalar of at most 200 characters without `: ` and em or en dashes; missing or malformed `agents/openai.yaml`; tracked `__pycache__`, `.pyc`, `.DS_Store`.
 
 ## CI
 

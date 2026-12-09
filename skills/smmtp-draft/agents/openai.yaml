@@ -1,0 +1,11 @@
+interface:
+  display_name: "Черновик в smmtp"
+  short_description: "Пишет с вами пост и сохраняет его черновиком в smmtp"
+  default_prompt: "Используй $smmtp-draft, чтобы написать со мной пост и сохранить его черновиком в smmtp."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "smmtp"
+      description: "Черновики постов в smmtp"
+      transport: "streamable_http"
+      url: "https://api.smmtp.com/mcp"

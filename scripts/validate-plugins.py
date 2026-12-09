@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lint the plugin tree: manifests, component frontmatter, Codex cards, tracked junk.
+"""Lint the plugin tree: manifests, MCP servers, component frontmatter, Codex cards, tracked junk.
 
 Covers what `claude plugin validate --strict` passes: a `description` containing
 `: `, unknown frontmatter keys, a `name` that differs from its directory, an
@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 PLUGINS_DIR = REPO_ROOT / "plugins"
@@ -28,6 +29,12 @@ JUNK_RE = re.compile(r"(^|/)(__pycache__/|\.DS_Store$|\._[^/]*$)|\.py[co]$")
 
 PORTABLE_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 CODEX_NAMESPACE = "com.openai"
+
+MCP_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json"
+# Only a public remote server whose sign-in the client runs itself: a header,
+# a command or a client ID would pin a credential or a harness.
+MCP_SERVER_KEYS = frozenset({"type", "url"})
+MCP_TRANSPORTS = frozenset({"streamable-http"})
 
 CORE_FIELDS = ("name", "version", "description")
 ACTIVE_FIELDS = ("author.name", "author.email", "repository", "license")
@@ -98,6 +105,41 @@ def check_manifest(manifest: Path) -> list[str]:
     interface = data.get("extensions", {}).get(CODEX_NAMESPACE, {}).get("interface", {})
     errors += [f"{label}: extensions.{CODEX_NAMESPACE}.interface.{required} is missing"
                for required in INTERFACE_FIELDS if not field(interface, required)]
+    return errors
+
+
+def check_mcp(path: Path) -> list[str]:
+    label = path.relative_to(REPO_ROOT)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return [f"{label}: unreadable or invalid JSON ({exc})"]
+    if not isinstance(data, dict):
+        return [f"{label}: must be a JSON object"]
+
+    errors = [f"{label}: unknown key {key!r}" for key in data if key not in ("$schema", "mcpServers")]
+    if data.get("$schema") != MCP_SCHEMA:
+        errors.append(f"{label}: $schema must be {MCP_SCHEMA}")
+    servers = data.get("mcpServers")
+    if not isinstance(servers, dict) or not servers:
+        return errors + [f"{label}: mcpServers must name at least one server"]
+
+    for name, server in servers.items():
+        where = f"{label}: server {name!r}"
+        if not NAME_RE.match(name):
+            errors.append(f"{where}: name must match {NAME_RE.pattern}")
+        if not isinstance(server, dict):
+            errors.append(f"{where}: must be an object")
+            continue
+        errors += [f"{where}: key {key!r} is not allowed, only type and url"
+                   for key in server if key not in MCP_SERVER_KEYS]
+        if server.get("type") not in MCP_TRANSPORTS:
+            errors.append(f"{where}: type must be one of {sorted(MCP_TRANSPORTS)}")
+        url = server.get("url")
+        parts = urlsplit(url) if isinstance(url, str) else None
+        if (parts is None or parts.scheme != "https" or not parts.hostname
+                or parts.username is not None or "${" in url):
+            errors.append(f"{where}: url must be a literal https URL without credentials")
     return errors
 
 
@@ -296,6 +338,8 @@ def main() -> int:
             errors.append(f"{plugin.relative_to(REPO_ROOT)}: missing plugin.json")
             continue
         errors += check_manifest(manifest)
+        if (mcp := plugin / "mcp.json").is_file():
+            errors += check_mcp(mcp)
 
         for skill_file in sorted(plugin.glob("skills/*/SKILL.md")):
             skills.append(skill_file.parent)

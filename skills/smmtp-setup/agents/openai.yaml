@@ -1,0 +1,11 @@
+interface:
+  display_name: "Подключить smmtp"
+  short_description: "Подключает к smmtp и показывает, готово ли пространство"
+  default_prompt: "Используй $smmtp-setup, чтобы подключить меня к smmtp."
+dependencies:
+  tools:
+    - type: "mcp"
+      value: "smmtp"
+      description: "Черновики постов в smmtp"
+      transport: "streamable_http"
+      url: "https://api.smmtp.com/mcp"

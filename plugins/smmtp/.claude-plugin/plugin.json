@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "smmtp",
+  "displayName": "smmtp",
+  "version": "0.1.0",
+  "description": "Черновики постов в smmtp прямо из разговора — подключает к smmtp, пишет с вами пост и сохраняет его черновиком на сайте, а опубликовать его можно там же по ссылке.",
+  "author": {
+    "name": "Алексей Симоненко",
+    "email": "alexey@simonenko.dev",
+    "url": "https://smmtp.ru"
+  },
+  "homepage": "https://smmtp.ru",
+  "repository": "https://github.com/htmlacademy/smmtp-marketplace",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://smmtp.com/privacy.html"
+}

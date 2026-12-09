@@ -1,0 +1,35 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "smmtp",
+  "version": "0.1.0",
+  "description": "Черновики постов в smmtp прямо из разговора — подключает к smmtp, пишет с вами пост и сохраняет его черновиком на сайте, а опубликовать его можно там же по ссылке.",
+  "author": {
+    "name": "Алексей Симоненко",
+    "email": "alexey@simonenko.dev",
+    "url": "https://smmtp.ru"
+  },
+  "homepage": "https://smmtp.ru",
+  "repository": "https://github.com/htmlacademy/smmtp-marketplace",
+  "license": "MIT",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "smmtp",
+        "shortDescription": "Черновики постов в smmtp прямо из разговора",
+        "longDescription": "Черновики постов в smmtp прямо из разговора — подключает к smmtp, пишет с вами пост и сохраняет его черновиком на сайте, а опубликовать его можно там же по ссылке.",
+        "developerName": "Алексей Симоненко",
+        "category": "Productivity",
+        "websiteURL": "https://smmtp.ru",
+        "privacyPolicyURL": "https://smmtp.com/privacy.html",
+        "defaultPrompt": [
+          "Напиши со мной пост и сохрани его черновиком в smmtp",
+          "Сделай анонс для Telegram и сохрани его черновиком в smmtp",
+          "Перепиши этот текст в пост и сохрани черновиком в smmtp"
+        ],
+        "composerIcon": "./assets/logo.png",
+        "logo": "./assets/logo.png"
+      },
+      "onboardingSkill": "./skills/setup/SKILL.md"
+    }
+  }
+}
