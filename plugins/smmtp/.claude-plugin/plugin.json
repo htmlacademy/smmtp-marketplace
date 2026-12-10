@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "smmtp",
   "displayName": "smmtp",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Черновики постов в smmtp прямо из разговора — подключает к smmtp, пишет с вами пост и сохраняет его черновиком на сайте, а опубликовать его можно там же по ссылке.",
   "author": {
     "name": "Алексей Симоненко",

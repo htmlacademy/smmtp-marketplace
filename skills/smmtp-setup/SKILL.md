@@ -22,7 +22,7 @@ Otherwise, in one message, say «Чтобы сохранять посты в smm
 - **Codex app**: «Откройте Settings → MCP servers, у smmtp нажмите Authenticate. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
 - **Codex in a terminal**: «Наберите `/mcp login smmtp`. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
 - **Code tab of Claude Desktop, or Claude Code in a terminal or an IDE**: «Наберите /mcp, выберите smmtp и нажмите Authenticate. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
-- **Any other Claude Desktop or claude.ai conversation**: «Откройте Customize → Plugins → smmtp, на вкладке Connectors нажмите Connect. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
+- **Any other Claude Desktop or claude.ai conversation**: «Нажмите Connect у smmtp прямо в разговоре. Если кнопки нет, откройте Customize → Plugins → smmtp и на вкладке Connectors нажмите Connect. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
 - **Antigravity app**: «Откройте Customizations → Installed, в разделе MCP Servers у smmtp нажмите Authenticate. Войдите на сайте smmtp, нажмите «Разрешить», скопируйте показанный код и вставьте его в поле Enter authorization code.»
 - **Antigravity in a terminal**: «Наберите /mcp, выберите smmtp и нажмите Authenticate. Войдите на сайте smmtp, нажмите «Разрешить» и вставьте показанный код в терминал.»
 - **No smmtp server at all** (the skill was installed on its own): give the one command for their app, then the sign-in above. Codex: `codex mcp add smmtp --url https://api.smmtp.com/mcp`. Claude Code: `claude mcp add --transport http smmtp https://api.smmtp.com/mcp`. Antigravity: `agy mcp add smmtp https://api.smmtp.com/mcp`.
