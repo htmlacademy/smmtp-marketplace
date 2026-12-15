@@ -9,15 +9,16 @@ The entry point for everything the person does with posts in smmtp: write a post
 
 The smmtp server gives you:
 
+- `workspace_list {}`: who the person is and the workspaces this connection may use, each with `workspaceId`, `name`, `writable` and `url`.
 - `draft_list {query?, state?, cursor?}`: drafts, most recently changed first, 20 at a time; `query` searches title and text; `state: "archived"` lists the archive.
 - `draft_get {postId}`: one draft with its `postRevision`, `document`, `editable` and stored `check`.
 - `draft_create {key, text, title?, channels?}`: a new draft.
 - `draft_update {postId, expectedRevision, title?, text?, channels?, versions?}`: changes only the fields you send.
 - `draft_archive {postId, expectedRevision}` and `draft_restore {postId, expectedRevision}`.
 - `media_upload_start` and `media_upload_finish`: attach a picture or video to a draft.
-- `workspace_get {}`: the workspace and its channels, each with `channelId`.
+- `workspace_get`: the workspace and its channels, each with `channelId`.
 
-Every write returns the new `postRevision`, a string. Keep it with the `postId` for the next change, so you never read back what you have just written. A draft you know only from `draft_list` gets its `postRevision` from `draft_get`.
+Every tool except `workspace_list` also takes the `workspaceId` of the workspace you work in. Every write returns the new `postRevision`, a string. Keep it with the `postId` for the next change, so you never read back what you have just written. A draft you know only from `draft_list` gets its `postRevision` from `draft_get`.
 
 You work only with drafts the person has not marked «Готово» on the site. A post marked ready, scheduled or published is theirs to finish on the site: it is not listed, and reading or changing it answers `post_not_draft`.
 
@@ -28,6 +29,17 @@ Russian, short, plain, one step per message, ending with the one thing to do or 
 ## Not connected
 
 If you cannot call the smmtp tools, directly or through your app's MCP tool caller, or a call is refused for sign-in, the person is not connected or the sign-in has expired. Load the `smmtp-setup` skill, get them connected, then come back to the post. Keep any text already written in the conversation.
+
+## Which workspace
+
+Most people have one workspace and should never have to think about it. Those with several need only to see, in the conversation, which workspace the content belongs to. Neither should ever have to set anything up for it, and you never show a `workspaceId`. Before your first other call in the conversation, call `workspace_list`, then:
+
+- **One workspace**: work in it. No question, and its name is never said.
+- **Several**: the person has chosen one when the instructions you work under name it, such as the project's AGENTS.md or CLAUDE.md or a skill of their own; when they name it in the conversation («пост для <name>»); or when they give a link from the site, which names its workspace: `…/w/<workspaceId>/posts/<postId>`, `…/w/<workspaceId>/board`. Take a choice like that without asking; match names to `workspace_list` by name. Without one, ask once, in the same message as any other question you have: «В каком пространстве работаем: «<name>» или «<name>»?» Keep the workspace for the rest of the conversation and switch only on a new choice in the conversation: they name another workspace, or a link points to one.
+
+With several workspaces, name the workspace whenever you hand over a link, so the person always knows where the content is: «Черновик сохранён в пространстве «<name>»: <url>.», «Сохранил в пространстве «<name>»: <url>.» When a link switches the workspace, say so: «Этот черновик в пространстве «<name>», дальше работаю в нём.» With one workspace, say the lines as written below, without a name.
+
+A workspace the person or their instructions name that is not in the list is not connected: load the `smmtp-setup` skill, which adds it.
 
 ## Showing the post
 
@@ -52,8 +64,8 @@ If they say there is no channel to choose on the site, load the `smmtp-setup` sk
 Find the one they mean:
 
 - Saved earlier in this conversation: you already have its `postId`.
-- A link from the site: the `postId` is the last part of `…/posts/<postId>`.
-- Described in words: `draft_list` with those words as `query`. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you see only drafts without that mark.
+- A link from the site: the `postId` is the last part of `…/w/<workspaceId>/posts/<postId>`, in the workspace the link names.
+- Described in words: `draft_list` with those words as `query`. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: with several workspaces, first ask «В пространстве «<name>» такого нет. Поискать в «<name>»?»; otherwise show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you see only drafts without that mark.
 
 Read it with `draft_get` before changing it, and show its current text when the change is about the text. If `editable` is false, smmtp does not accept changes in this workspace now: answer as for `write_forbidden` below, the case without a quota.
 
@@ -94,6 +106,7 @@ If the answer is `revision_conflict`, the draft was changed on the site meanwhil
 A tool error carries `code` in its structured content.
 
 - **`not_found`**: «Не нашёл такой черновик. Поищем по названию?» Then search with `draft_list`.
+- **`workspace_not_connected`**: the person lost access to the workspace, or it is no longer in this connection. Call `workspace_list` again; if the workspace you used is gone, tell the person by name and settle the workspace anew as above. If they need the missing one, load the `smmtp-setup` skill, which adds it.
 - **`post_not_draft`**: on the site it was marked ready, scheduled or published. «Этот пост на сайте уже отмечен «Готово» или ушёл в публикацию, поэтому отсюда я его не меняю. Если нужно поправить, снимите отметку «Готово» на сайте, или сделаю новый черновик.» A new draft starts from the text you have in this conversation, saved with `draft_create`.
 - **`post_archived`**: «Этот черновик в архиве. Вернуть его?» Restore it with `draft_restore` if they agree.
 - **`revision_conflict`** on `media_upload_finish`: read the draft with `draft_get` and finish again with its revision; the person need not know.
