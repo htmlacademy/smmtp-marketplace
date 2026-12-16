@@ -20,6 +20,10 @@ PAGE_MAX = 100
 PREVIEW_MAX = 65536
 MAX_DAYS = 31
 TITLE_MAX = 512
+# The service splits a word at an apostrophe: Claude's is Claude and s, and the
+# stray part matches nearly every title. Inside a "phrase" the parts stay in a row.
+PHRASE = re.compile(r'"[^"]*"')
+SPLIT_WORD = re.compile(r"[^\s\"]*['’‘ʼ][^\s\"]*")
 # (flag, attribute holding its values, the most values it takes)
 CEILINGS = (
     ("--id", "ids", 100), ("--url", "urls", 100), ("--host", "hosts", 100),
@@ -91,6 +95,19 @@ def check_values(arguments) -> None:
             raise UsageFault(f"{flag} takes a value that is not empty")
     if arguments.title is not None and not 1 <= len(arguments.title.strip()) <= TITLE_MAX:
         raise UsageFault(f"--title takes 1 to {TITLE_MAX} characters")
+    split = SPLIT_WORD.search(PHRASE.sub(" ", arguments.title or ""))
+    if split:
+        word = split.group().lstrip("-")
+        head, _, tail = re.split(r"(['’‘ʼ])", word, maxsplit=1)
+        way = (
+            f"give {head!r}, which finds {word!r} too"
+            if tail.lower() in ("s", "") and head
+            else f'give it as a phrase in double quotes, "{word}"'
+        )
+        raise UsageFault(
+            f"--title: {word!r} splits at the apostrophe, and a short part matches nearly every"
+            f" title; {way}"
+        )
     for host in arguments.hosts:
         name = host[len(WITH_SUBDOMAINS):] if host.startswith(WITH_SUBDOMAINS) else host
         if NOT_A_HOST.search(name) or (name != host and "." not in name.strip(".")):

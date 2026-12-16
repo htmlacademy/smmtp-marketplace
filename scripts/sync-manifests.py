@@ -49,7 +49,7 @@ PORTABLE_NAME_RE = re.compile(r"^(?!.*(?:--|\.\.))[a-z0-9](?:[a-z0-9.-]*[a-z0-9]
 SEMVER_RE = re.compile(r"\d+\.\d+\.\d+")
 
 CODEX_NAMESPACE = "com.openai"
-# Codex reads the portable root `mcp.json`; Claude Code and Cowork read `.mcp.json`.
+# Codex reads the portable root `mcp.json`; Claude Code and Claude Desktop read `.mcp.json`.
 MCP_SOURCE = "mcp.json"
 CLAUDE_MCP = ".mcp.json"
 # Portable transport names that Claude spells differently.

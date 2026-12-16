@@ -183,9 +183,9 @@ exit status:
 
 CATEGORIES_HELP = """\
 List the categories of the archive: id, name and definition of each. The
-definition is one line on what belongs to the
-category and which neighbouring category takes the rest; pick the IDs for
-search by it. IDs are case-sensitive.
+definition is one line on what belongs to the category and which
+neighbouring category takes the rest; pick the IDs for search by it. IDs are
+case-sensitive.
 
 output:
   count     categories printed
@@ -212,7 +212,9 @@ title words:
   --title '"Claude Code"' finds the words in a row. A title has to hold every
   phrase in quotes, and words beside one add nothing: search for each phrase
   in a command of its own. A name with a hyphen or a dot goes in quotes too,
-  '"GPT-5"'; without them its parts are separate words.
+  '"GPT-5"'; without them its parts are separate words. An apostrophe
+  splits a word as well, so a word that holds one is refused outside quotes:
+  Claude already finds Claude's.
   --title 'Claude -Shannon' leaves out the titles with the word after the dash.
 
 one item:

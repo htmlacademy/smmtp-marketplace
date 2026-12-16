@@ -1,13 +1,13 @@
 # smmtp marketplace
 
-Public plugin marketplace `smmtp` for Codex, Claude Code and Claude Cowork; every skill also installs standalone via `npx skills`. Nothing may depend on a single harness.
+Public plugin marketplace `smmtp` for Codex, Claude Code and Claude Desktop; every skill also installs standalone via `npx skills`. Nothing may depend on a single harness.
 
 ## Layout
 
 ```
 plugins/<p>/plugin.json                       source of truth (Agent Plugins 1.0.0), hand-edited
 plugins/<p>/mcp.json                          MCP servers (Agent Plugins 1.0.0), hand-edited, read by Codex
-plugins/<p>/.mcp.json                         generated Claude Code and Cowork copy of mcp.json
+plugins/<p>/.mcp.json                         generated Claude Code and Claude Desktop copy of mcp.json
 plugins/<p>/scripts/                          plugin scripts, hand-edited
 plugins/<p>/skills/<s>/SKILL.md               skill
 plugins/<p>/skills/<s>/agents/openai.yaml     Codex skill card, required

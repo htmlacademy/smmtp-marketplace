@@ -6,7 +6,7 @@ allowed-tools: Read, Grep, Bash(python3 ${CLAUDE_SKILL_DIR}/scripts/news.py --he
 
 # Search the news archive
 
-Answer a request for news with items from the archive: pick the slice the request describes, fetch it, and give the operator the items that answer it, each as its original title linking to the item, followed by its date.
+Answer a request for news with items from the archive: pick the slice the request describes, fetch it, and give the operator the items that answer it, each as its original title linking to the item, followed by its date. The archive is the only source of the answer; search the web when the operator asks for it or accepts your offer.
 
 ## The script
 
@@ -53,6 +53,6 @@ The operator gets the service address and key from https://smmtp.ru or mail@smmt
 
 ## When something fails
 
-On `service_unavailable`, tell the operator that the service is unavailable, with no cause, no guess and no advice about the key or the address. On any other failure do what the error line says; the troubleshooting section of `news.py --help` covers the rest, including when a command may run again. When the work stops part of the way and that section offers no way on, give the operator what was already fetched and say that it is partial and why.
+On `service_unavailable`, tell the operator that the service is unavailable, with no cause, no guess and no advice about the key or the address, offer a web search instead, and end the answer there: a web selection covers other sites and other days, so the operator decides whether they want it. On any other failure do what the error line says; the troubleshooting section of `news.py --help` covers the rest, including when a command may run again. When the work stops part of the way and that section offers no way on, give the operator what was already fetched and say that it is partial and why.
 
-`unreachable` under Codex: the operator sets `network_access = true` in `[sandbox_workspace_write]` of `~/.codex/config.toml` or approves the command. Under Cowork: the host from the message goes into the network allowlist.
+`unreachable` under Codex: the operator sets `network_access = true` in `[sandbox_workspace_write]` of `~/.codex/config.toml` or approves the command. In Claude Desktop outside its Code tab: the host from the message goes into the network allowlist.

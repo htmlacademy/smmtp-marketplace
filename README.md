@@ -1,6 +1,6 @@
 # Маркетплейс smmtp
 
-Плагины со скиллами для Codex, Claude Code и Claude Cowork от [smmtp](https://smmtp.ru). Каждый скилл можно поставить отдельно через `npx skills`.
+Плагины со скиллами для Codex, Claude Code и Claude Desktop от [smmtp](https://smmtp.ru). Каждый скилл можно поставить отдельно через `npx skills`.
 
 | Скилл | Назначение | Скиллы |
 |---|---|---|
@@ -32,7 +32,7 @@ codex plugin add news@smmtp
 
 Обновление — `codex plugin marketplace upgrade`.
 
-### Claude Cowork
+### Claude Desktop
 
 Customize → Plugins → Add marketplace, адрес `htmlacademy/smmtp-marketplace`. Затем установить нужные плагины из списка.
 
@@ -57,7 +57,7 @@ npx skills add htmlacademy/smmtp-marketplace --skill news-search
 
 ## Требования
 
-Плагину `smmtp` ничего ставить не нужно. Остальным — Python 3.9 или новее, только стандартная библиотека. В Codex и Cowork адрес сервиса должен быть доступен из песочницы: что настроить, подскажет сам скилл, когда упрётся в сеть.
+Плагину `smmtp` ничего ставить не нужно. Остальным — Python 3.9 или новее, только стандартная библиотека. В Codex и в Claude Desktop вне вкладки Code адрес сервиса должен быть доступен из песочницы: что настроить, подскажет сам скилл, когда упрётся в сеть.
 
 ## Разработка
 
