@@ -7,7 +7,7 @@
     "url": "https://smmtp.ru"
   },
   "description": "Плагины smmtp для Codex, Claude Code и Claude Desktop",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "plugins": [
     {
       "name": "amplify",
@@ -28,7 +28,7 @@
     {
       "name": "smmtp",
       "displayName": "smmtp",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "description": "Черновики постов в smmtp прямо из разговора — подключает к smmtp, пишет с вами пост и сохраняет его черновиком на сайте, а опубликовать его можно там же по ссылке.",
       "source": "./plugins/smmtp",
       "category": "productivity"

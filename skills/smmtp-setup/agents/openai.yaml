@@ -1,6 +1,6 @@
 interface:
   display_name: "Подключить smmtp"
-  short_description: "Подключает к smmtp и показывает, готово ли пространство"
+  short_description: "Подключает к smmtp и помогает войти"
   default_prompt: "Используй $smmtp-setup, чтобы подключить меня к smmtp."
 dependencies:
   tools:
