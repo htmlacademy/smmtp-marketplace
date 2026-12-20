@@ -1,28 +1,30 @@
 ---
 name: draft
-description: Пишет с человеком посты и сохраняет их черновиками в smmtp. Срабатывает на любую работу с постами для smmtp, поиск, правку, архив или возврат черновика, картинку к посту, подготовку к публикации.
+description: Пишет с человеком посты и сохраняет черновиками в smmtp. Срабатывает на любую работу с постами для smmtp, поиск, правку, архив черновика, картинку, подготовку к публикации, вопрос, вышел ли пост.
 metadata:
   internal: true
 ---
 
 # Write a draft in smmtp
 
-The entry point for everything the person does with posts in smmtp: write a post with them and save it as a draft, find a draft and change it, archive or restore it, and prepare it for its channels. Signing in and connecting channels are not yours: when sign-in is missing, or the person asks whether their channels are connected, says they have no channel to publish to or asks how to add one, load the `smmtp:setup` skill, which answers it and brings the person back here. Publishing, scheduling and deleting are not yours either: the person does them on the site, and the archive is the only removal.
+The entry point for everything the person does with posts in smmtp: write a post with them and save it as a draft, find a draft and change it, archive or restore it, prepare it for its channels, and tell whether it is out. Signing in and connecting channels are not yours: when sign-in is missing, or the person asks whether their channels are connected, says they have no channel to publish to or asks how to add one, load the `smmtp:setup` skill, which answers it and brings the person back here. Publishing, scheduling and sending again are not yours either: the person does them on the site. Nobody deletes posts, here or on the site: the archive is the only removal, and a post that is out is deleted in the channel itself.
 
 The smmtp server gives you:
 
 - `workspace_list {}`: who the person is and the workspaces this connection may use, each with `workspaceId`, `name`, `writable` and `url`.
 - `draft_list {query?, state?, cursor?}`: drafts, most recently changed first, 20 at a time; `query` searches title and text; `state: "archived"` lists the archive.
-- `draft_get {postId}`: one draft with its `postRevision`, `document` (text, `channels`, `attachments` of the post, `versions` by `channelId` with their own text and `attachments`; what a version lacks, even both, it takes from the post), `editable` and stored `check`.
+- `draft_get {postId}`: one draft with its `postRevision`, `document` (text, `channels`, `attachments` of the post, `versions` by `channelId` with their own text and `attachments`; what a version lacks, even both, it takes from the post; `options` set for this post), `editable` and stored `check`.
 - `draft_create {key, text, title?, placement?, channels?}`: a new draft.
-- `draft_update {postId, expectedRevision, title?, text?, placement?, channels?, media?, versions?}`: changes only the fields you send.
+- `draft_update {postId, expectedRevision, title?, text?, placement?, channels?, media?, versions?, options?}`: changes only the fields you send.
 - `draft_archive {postId, expectedRevision}` and `draft_restore {postId, expectedRevision}`.
 - `media_upload_start` and `media_upload_finish`: attach a picture or video to the post, or with `channelId` to one channel's version.
-- `workspace_get`: the workspace and its channels, each with `channelId`, the account `name`, its `platform` and a `state`. The `state` is for the site: it never stops you, and you never tell the person a channel is not set up, not ready or needs reconnecting.
+- `workspace_get`: the workspace and its channels, each with `channelId`, the account `name`, its `platform` and a `state`. The `state` is for the site: it never stops you, and you never tell the person from it that a channel is not set up, not ready or needs reconnecting.
+- `channel_options {placement?, channels?}`: how a post can go out in each channel.
+- `post_status {postId}`: where a post stands, in any state and in each channel.
 
 Every tool except `workspace_list` also takes the `workspaceId` of the workspace you work in. Every write returns the new `postRevision`, a string. Keep it with the `postId` for the next change, so you never read back what you have just written. A draft you know only from `draft_list` gets its `postRevision` from `draft_get`.
 
-You work only with drafts the person has not marked «Готово» on the site. A post marked ready, scheduled or published is theirs to finish on the site: it is not listed, and reading or changing it answers `post_not_draft`.
+You change only drafts the person has not marked «Готово» on the site. A post marked ready, scheduled or published is theirs to finish on the site: it is not listed, `draft_get` and every change answer `post_not_draft`, and only `post_status` reads it.
 
 ## Talking to the person
 
@@ -67,7 +69,7 @@ Find the one they mean:
 
 - Saved earlier in this conversation: you already have its `postId`.
 - A link from the site: the `postId` is the last part of `…/w/<workspaceId>/posts/<postId>`, in the workspace the link names.
-- Described in words: `draft_list` with one or two telling words as `query`, cut to their stem (`весенн распрод`), because each word must start a word of the post. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: with several workspaces, first ask «В пространстве «<name>» такого нет. Поискать в «<name>»?»; otherwise show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you see only drafts without that mark.
+- Described in words: `draft_list` with one or two telling words as `query`, cut to their stem (`весенн распрод`), because each word must start a word of the post. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: with several workspaces, first ask «В пространстве «<name>» такого нет. Поискать в «<name>»?»; otherwise show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you find only drafts without that mark, and ask for a link to the post.
 
 Read it with `draft_get` before changing it, and show its current text when the change is about the text. If its `state` is `archived`, answer as for `post_archived` below. Otherwise, if `editable` is false, smmtp does not accept changes in this workspace now: answer as for `write_forbidden` below, the case without a quota.
 
@@ -83,9 +85,20 @@ When they want the draft for certain channels only, or prepared for its channels
 
 A version gives one channel its own text, its own media, or both: `versions: {<channelId>: {text?, media?}}`. What you leave out of a version stays as it was; `text: null` or `media: null` makes the version take the post's text or media again; `{<channelId>: null}` removes the version, and the other channels keep theirs. When the person takes a channel off the draft, drop it from `channels` and send nothing for its version: the version waits there and comes back with the channel, and a version is removed only while its channel is in `channels`. «Убрал <name> из черновика.», and when it had a version: «Его отдельная версия сохранена и вернётся, если снова добавить канал.» Several channels may get the same version, each under its own `channelId`. A version needs its channel in the draft's `channels`: when the person asks for a version for a channel that is not there, add the channel to `channels` in the same `draft_update` and say so.
 
-The type of the post is `placement` in `draft_create` or `draft_update`: `post` by default, where several media go out as the album or carousel of each platform, so a carousel needs nothing more; `reel`, a video; `story`, one photo or video. Set it when the person asks for a reel or a story. `workspace_get` lists the types each channel takes in `placements`; a chosen channel that does not take the type stays chosen and is named in the check.
+The type of the post is `placement` in `draft_create` or `draft_update`: `post` by default, where several media go out as the album or carousel of each platform, so a carousel needs nothing more; `reel`, a video; `story`, one photo or video. Set it when the person asks for a reel or a story. `workspace_get` lists the types each channel takes in `placements`; a chosen channel that does not take the type stays chosen, but the post will not go out there. Say so yourself, at once and when they ask whether all is well; `channel_credentials_missing` in the check is this same remark, not one more.
 
-`draft_get` names the draft's channels in `channels` and carries the stored check, each row with the channel's `name`. When `check.current` is true and a row in `check.lengths` has `value` above `maximum`, the text does not fit there: «Для <name> текст длиннее на <value − maximum> знаков. Сделать для него короче?» If they agree, write a shorter version for that channel and save it in `versions`. When a row in `check.channels` has `problem.reason` `media_too_many`, that channel has more than 64 switched-on media: «Для <name> в посте больше 64 картинок и видео, а за раз уходит не больше 64. Какие оставить для него?» Other rows in `check.channels` you leave to the site. When `check` is null or not current, say nothing about it and do not wait for it.
+Apart from the thread below, leave options alone until the person asks for a post to go out differently, such as silently. Then read `channel_options` for those channels with the draft's `placement` and save what they asked for in `options`. A thread you have saved starts only when the text is over the limit: «В <name> длинный текст выйдет тредом, а если поместится, одним постом.»
+
+An option missing from a channel whose `state` is not `ready` does not mean the channel lacks it. You have set nothing there, so say only: «Для <name> это сейчас не настроить отсюда, проверьте на сайте перед публикацией: <url>.»
+
+`draft_get` names the draft's channels in `channels` and carries the stored check, each row with the channel's `name`. When `check.current` is true, the text does not fit a channel whose row in `check.lengths` has `value` above `maximum`, or whose row in `check.channels` has `problem.reason` `TEXT_TOO_LONG` or `THREAD_TOO_LONG`. Read `channel_options` for those channels with the draft's `placement` and ask about all of them in one message:
+
+- `overflow` is offered and not set yet: «Для <name> текст длиннее на <value − maximum> знаков. Выпустить тредом? Или могу сделать короче.»
+- Otherwise: «Для <name> текст длиннее на <value − maximum> знаков. Сделать для него короче?»
+
+The two reasons come without a number: say «текст не помещается», and for `THREAD_TOO_LONG` «текст не помещается даже тредом». If they choose the shorter text, write a shorter version for that channel and save it in `versions`.
+
+When a row in `check.channels` has `problem.reason` `media_too_many`, that channel has more than 64 switched-on media: «Для <name> в посте больше 64 картинок и видео, а за раз уходит не больше 64. Какие оставить для него?» Other rows in `check.channels` you leave to the site. When `check` is null or not current, say nothing about it and do not wait for it.
 
 ## Pictures and video
 
@@ -108,6 +121,18 @@ The media of the post go out in every channel. A version without a media list of
 
 Then say by channel name what goes where, without IDs: «Для X: 10 своих картинок, картинки поста там выключены. Остальные каналы получат картинки поста.»
 
+## What became of a post
+
+When the person asks whether a post is out or what happened to it, call `post_status` each time: the answer changes without you. Answer by channel name, from the channel rows: `needs_attention` of the whole post may mean only that a platform is still at work, and its own `reasonText`, which is smmtp speaking and not a platform, explains only the channels that are not out. With an `unknown` or `conflict` channel, go straight to the channels, one by one, with no line on whether the post as a whole is out: it would be a guess. Give times with the city of `timeZone`: «в 21:00 по Екатеринбургу». <url> below is the `url` of the post, not of a channel row.
+
+- `failed`: the `reasonText` as it is; without one say only that it did not go out and «Подробности на сайте: <url>.», never the `reason` code. When it asks to sign in to the channel again, only the workspace owner can: tell an `editor` so, and give an `owner` the `url` of the channel row.
+- `failed` with the `reason` `already_published` or `destination_changed`: never say that it did not go out. «Пост или его часть, возможно, уже вышли в <name>. Посмотрите в самом канале, прежде чем отправлять туда снова.»
+- `unknown`: with `checkedUntil` ahead, «Площадка пока не подтвердила, вышел ли пост в <name>. smmtp ещё проверяет, спросите меня после <time>.» With it past or null, «Площадка не подтвердила, вышел ли пост в <name>. Посмотрите в канале и ответьте на сайте: <url>.»
+- `conflict`: «Сведения о посте в <name> расходятся: он мог выйти дважды или выйти, хотя считался невышедшим. Посмотрите в самом канале, а потом отметьте это на странице поста: <url>.»
+- `deleted: true`: say what became of the post there and that the channel has since been removed from smmtp, and leave out what `reasonText` advises to do with it.
+
+What to do next is on the post's page: send the person there by <url> without naming a button, because it depends on what happened.
+
 ## Archive and restore
 
 Both take the last `postRevision` you know as `expectedRevision`.
@@ -121,9 +146,9 @@ If the answer is `revision_conflict`, the draft was changed on the site meanwhil
 
 A tool error carries `code` in its structured content.
 
-- **`not_found`**: «Не нашёл такой черновик. Поищем по названию?» Then search with `draft_list`.
+- **`not_found`**: «Не нашёл такой черновик. Поищем по названию?» Then search with `draft_list`. From `channel_options` it is a deleted channel, not the draft: ask again without `channels`; the person need not know.
 - **`workspace_not_connected`**: the person lost access to the workspace, or it is no longer in this connection. Call `workspace_list` again; if the workspace you used is gone, tell the person by name and settle the workspace anew as above. If they need the missing one, load the `smmtp:setup` skill, which adds it.
-- **`post_not_draft`**: on the site it was marked ready, scheduled or published. «Этот пост на сайте уже отмечен «Готово» или ушёл в публикацию, поэтому отсюда я его не меняю. Если нужно поправить, снимите отметку «Готово» на сайте, или сделаю новый черновик.» A new draft starts from the text you have in this conversation, saved with `draft_create`.
+- **`post_not_draft`**: the person has taken the post further on the site. Call `post_status`, say how far, that you do not change it from here, and what they can do by <url>: return a `ready` post to drafts, and then you will change it; edit a `scheduled` one there, its time stays; restore an `archived` one there. A `needs_attention` post with nothing out goes back to drafts only if the site offers it. A post that is out or going out can no longer be changed. Or offer a new draft, saved with `draft_create`, from the text you have in this conversation; when you do not have it, ask for it.
 - **`post_archived`**: «Этот черновик в архиве. Вернуть его?» If they agree, read it with `draft_get` for its revision, then `draft_restore`.
 - **`revision_conflict`** on `media_upload_finish`: read the draft with `draft_get` and finish again with the same `uploadId` and the new revision; the person need not know.
 - **`invalid_input`**: the message names the field and what is wrong with it; fix that field and save again. When it says a media names different files in different lists, upload that file again with the `channelId` of the version it is for. Tell the person only if their text must change.
