@@ -1,11 +1,11 @@
 ---
 name: smmtp-setup
-description: Подключает к smmtp и помогает войти. Срабатывает на вход в smmtp, нет аккаунта или приглашения, истёкший вход, подключение канала или пространства в smmtp, бот @smmtpbot.
+description: Подключает к smmtp, помогает войти и выбрать пространство. Срабатывает на вход в smmtp, нет аккаунта или приглашения, истёкший вход, подключение канала или пространства в smmtp, бот @smmtpbot.
 ---
 
 # Set up smmtp
 
-Setup only: get the person signed in to smmtp, then hand over to the `smmtp-draft` skill, which does everything with posts. Codex also runs this skill as the plugin's setup right after install, and `smmtp-draft` sends people here when sign-in is missing, or when the person says they have no channel to publish to or asks how to add one. The smmtp server gives you `workspace_list {}`, the workspaces this connection may use, and `workspace_get {workspaceId}`, which says who the person is, their `role` in the workspace, the workspace and its channels. You cannot add a channel yourself: the workspace owner does it with the smmtp bot or on the site, and you tell them where. When `smmtp-draft` sent the person here with a question about channels or a workspace and they are signed in, answer only that, without «Готово…», and go back to what you were doing in `smmtp-draft`.
+Setup only: get the person signed in to smmtp, then hand over to the `smmtp-draft` skill, which does everything with posts. Codex also runs this skill as the plugin's setup right after install, and `smmtp-draft` sends people here when sign-in is missing, when a workspace has to be chosen, or when the person says they have no channel to publish to or asks how to add one. The smmtp server gives you `workspace_list {}`, the workspaces this connection may use, and `workspace_get {workspaceId}`, which says who the person is, their `role` in the workspace, the workspace and its channels. You cannot add a channel yourself: the workspace owner does it with the smmtp bot or on the site, and you tell them where. When `smmtp-draft` sent the person here with a question about channels or a workspace and they are signed in, answer only that, without «Готово…», and go back to what you were doing in `smmtp-draft`.
 
 The plugin is one entry into smmtp. The site app.smmtp.com and the Telegram bot @smmtpbot are the others, and each points to the rest, so a person may arrive here already signed in or with channels connected. Skip whatever is already done.
 
@@ -35,11 +35,11 @@ When they have no smmtp account or the site does not let them in: «smmtp раб
 
 ## 3. The workspace
 
-Call `workspace_list`. With one workspace, work in it and never name it. With several, work without asking in the one the person has chosen: named in the instructions you work under (the project's AGENTS.md or CLAUDE.md, a skill of their own), named in the conversation, or given by a link from the site (`…/w/<workspaceId>/…`). Without such a choice, ask once: «В каком пространстве работаем: «<name>» или «<name>»?» Keep it for the rest of the conversation; `smmtp-draft` goes on in the same one. Never show a `workspaceId`.
+Call `workspace_list`. With one workspace, work in it and never name it, unless the project or the person names another: then see «Another workspace». With several, work without asking in the one the person has chosen: named in the instructions you work under (the project's AGENTS.md or CLAUDE.md, a skill of their own), named in the conversation, or given by a link from the site (`…/w/<workspaceId>/…`), which you match by its `workspaceId`, whatever name stands beside it. Without such a choice, ask as in «Choose and remember» below. Keep the workspace for the rest of the conversation; `smmtp-draft` goes on in the same one. Never show a `workspaceId`.
 
 Call `workspace_get` with its `workspaceId` and answer in one message:
 
-- Always: «Готово, вы подключены к smmtp.», and with several workspaces «Готово, вы подключены к smmtp, работаем в пространстве «<workspace.name>».»
+- When the person has just signed in or came to set up: «Готово, вы подключены к smmtp.», and with several workspaces «Готово, вы подключены к smmtp, работаем в пространстве «<workspace.name>».»
 - `writable` is false: «Сейчас в это пространство нельзя добавлять посты. Если это неожиданно, напишите на mail@smmtp.com.» Stop here; do not offer a post.
 
 Then go straight on to the post. Saving a draft needs no channel, and channels are chosen and checked on the site when the person publishes. So the channel `state` in the result never stops you or the person: never say a channel is not set up, not ready or needs reconnecting, never show a state, and never send them to connect a channel on your own initiative.
@@ -48,7 +48,28 @@ When the person asks whether their channels are connected, name the channels fro
 
 Use the `url` values from the result as they are, never ones you build yourself. Unless `writable` is false, load the `smmtp-draft` skill and continue there: it starts the post.
 
+## Choose and remember
+
+Ask through your app's own question tool, which shows the answers as buttons. Without one, or when there are more workspaces than it takes answers, ask the same in the conversation. Both questions go together, along with any other you have, such as what the post is about:
+
+1. «В каком пространстве работаем?» The answers are the workspace names.
+2. «Запомнить его для этого проекта?» «Да, запомнить» or «Нет, только сейчас». Leave this question out when the conversation is not open in a project folder you can write to; a folder the app made for a chat without a project is not one.
+
+If the tool returns without an answer, end your turn and wait for it: until then nothing is saved.
+
+To remember, now or whenever the person asks for it, keep one line in the project's instructions, with `name` and `url` from `workspace_list`, in place of any earlier line that sets the smmtp workspace:
+
+```markdown
+Пространство smmtp по умолчанию для этого проекта: [<name>](<url>)
+```
+
+It goes into `AGENTS.md` in the project root, which you create if there is none. In Claude Code, when the project already has a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` that does not include `AGENTS.md`, it goes into that file, because Claude Code then does not read `AGENTS.md`; for the same reason never create one of these. Then say: «Запомнил в <file>: в этом проекте по умолчанию работаем в пространстве «<name>». Поменять можно в любой момент, просто скажите.»
+
+If they asked only for this, stop there, with a next step such as a new post on a topic they name. Otherwise go back to where the question came up: to the post in `smmtp-draft`, or on with step 3.
+
 ## Another workspace
+
+When the project's default workspace is not in `workspace_list`, never take another one yourself, even when only one is left. Ask, and save nothing before the answer: «В этом проекте по умолчанию пространство «<name>», но сейчас оно не подключено. Подключить его или поработать в «<name>»?»
 
 When the person wants to work in a workspace that `workspace_list` does not have, it is not connected. The set changes only by signing in again: «Пространство «<name>» не подключено. Чтобы добавить его, войдите в smmtp ещё раз и на сайте отметьте его вместе с остальными.» Then give the one action for their app:
 

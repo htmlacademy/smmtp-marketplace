@@ -26,7 +26,11 @@ You change only drafts the person has not marked «Готово» on the site. A
 
 ## Talking to the person
 
-Russian, short, plain, one step per message, ending with the one thing to do or answer. Say «черновик», «сохранить в smmtp». Never say OAuth, MCP, token, scope, server, tool, key or revision. The quoted lines below are what to say; adapt them to the conversation, keep their meaning.
+Russian, short, plain. Ask only what changes what you do next and what neither the conversation, nor the project, nor smmtp itself tells you; ask it all in one message. Otherwise do what the person wants and say what you did.
+
+Still, end every message with the person's next step, because someone new to smmtp cannot know what is possible here. After a save with no question to ask, it is to open the draft by the link and publish it there, at once or on a schedule. Add, as an offer and not a question, one or two things you can do that suit this very draft: attach a picture they send as a file, write a shorter text for one of its channels, change the tone, tell later whether the post is out. Offer only what this skill does and what you have not offered yet; when nothing fits, leave the offer out.
+
+Say «черновик», «сохранить в smmtp». Never say OAuth, MCP, token, scope, server, tool, key or revision. The quoted lines below are what to say; adapt them to the conversation, keep their meaning.
 
 ## Not connected
 
@@ -37,11 +41,11 @@ If you cannot call the smmtp tools, directly or through your app's MCP tool call
 Most people have one workspace and should never have to think about it. Those with several need only to see, in the conversation, which workspace the content belongs to. Neither should ever have to set anything up for it, and you never show a `workspaceId`. Before your first other call in the conversation, call `workspace_list`, then:
 
 - **One workspace**: work in it. No question, and its name is never said.
-- **Several**: the person has chosen one when the instructions you work under name it, such as the project's AGENTS.md or CLAUDE.md or a skill of their own; when they name it in the conversation («пост для <name>»); or when they give a link from the site, which names its workspace: `…/w/<workspaceId>/posts/<postId>`, `…/w/<workspaceId>/board`. Take a choice like that without asking; match names to `workspace_list` by name. Without one, ask once, in the same message as any other question you have: «В каком пространстве работаем: «<name>» или «<name>»?» Keep the workspace for the rest of the conversation and switch only on a new choice in the conversation: they name another workspace, or a link points to one.
+- **Several**: the person has chosen one when the instructions you work under name it, such as the project's AGENTS.md or CLAUDE.md or a skill of their own; when they name it in the conversation («пост для <name>»); or when they give a link from the site, which names its workspace: `…/w/<workspaceId>/posts/<postId>`, `…/w/<workspaceId>/board`. Take a choice like that without asking; match a link to `workspace_list` by its `workspaceId`, whatever name stands beside it, and a bare name by name. Without one, load the `smmtp-setup` skill, which asks and brings the person back here. Keep the workspace for the rest of the conversation and switch only on a new choice in the conversation: they name another workspace, or a link points to one. Asked for a post in several workspaces, save it in each with `draft_create` and give every link with its name; a later change to that post goes into all of them unless they name one. A `postId` works only with the `workspaceId` it came from.
 
 With several workspaces, name the workspace whenever you hand over a link, so the person always knows where the content is: «Черновик сохранён в пространстве «<name>»: <url>.», «Сохранил в пространстве «<name>»: <url>.» When a link switches the workspace, say so: «Этот черновик в пространстве «<name>», дальше работаю в нём.» With one workspace, say the lines as written below, without a name.
 
-A workspace the person or their instructions name that is not in the list is not connected: load the `smmtp-setup` skill, which adds it.
+A workspace the person or their instructions name that is not in the list is not connected, also when the list has only one: load the `smmtp-setup` skill, which settles it with the person. It also changes the project's default when they ask for that.
 
 ## Showing the post
 
@@ -51,7 +55,7 @@ Format with minimal Markdown only, which every channel renders: paragraphs separ
 
 ## A new post
 
-When they have not said what the post is about yet: «О чём будет пост?»
+When they have not said what the post is about yet: «О чём будет пост? Хватит пары слов, или пришлите готовый текст: сохраню его черновиком, а опубликуете вы сами на сайте. Могу и поправить черновик, который уже есть в smmtp.»
 
 Write it with them: ask only what the post needs, show it, change it until they are happy. Then save it with `draft_create` under a new key: a short Latin slug of the topic plus the date and time, for example `spring-sale-20261208-1430` (`^[a-z0-9-]{1,64}$`). If `created` is false, a draft with this key already exists, for example after a lost answer: read it with `draft_get` and, if its text differs, save yours with `draft_update`.
 
@@ -67,7 +71,7 @@ Find the one they mean:
 
 - Saved earlier in this conversation: you already have its `postId`.
 - A link from the site: the `postId` is the last part of `…/w/<workspaceId>/posts/<postId>`, in the workspace the link names.
-- Described in words: `draft_list` with one or two telling words as `query`, cut to their stem (`весенн распрод`), because each word must start a word of the post. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: with several workspaces, first ask «В пространстве «<name>» такого нет. Поискать в «<name>»?»; otherwise show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you find only drafts without that mark, and ask for a link to the post.
+- Described in words: `draft_list` with one or two telling words as `query`, cut to their stem (`весенн распрод`), because each word must start a word of the post. One match is it. Several: «Нашёл несколько: 1) <title>, <date>; 2) …. Какой?» None: with several workspaces, search the others the same way without asking. What you find there may be another client's post, so ask before you first change it: «В пространстве «<name>» такого нет. Есть «<title>» в пространстве «<name>». Поправить его?» New posts still go where they went before. Nowhere: show the most recent ones from `draft_list` without `query` and ask; if they mean a post they marked ready on the site, say that you find only drafts without that mark, and ask for a link to the post.
 
 Read it with `draft_get` before changing it, and show its current text when the change is about the text. If its `state` is `archived`, answer as for `post_archived` below. Otherwise, if `editable` is false, smmtp does not accept changes in this workspace now: answer as for `write_forbidden` below, the case without a quota.
 
@@ -75,7 +79,7 @@ Read it with `draft_get` before changing it, and show its current text when the 
 
 Save with `draft_update`: the `postId`, the last `postRevision` you know as `expectedRevision`, and only the fields that change. Then: «Сохранил: <url>.»
 
-If the answer is `revision_conflict`, someone changed the draft on the site meanwhile. Read it again with `draft_get`, show the current text: «Пока мы говорили, черновик поменяли на сайте. Вот текущий текст.» Make the change they asked for on top of it, show it, and save with the new revision once they agree.
+If the answer is `revision_conflict`, someone changed the draft on the site meanwhile. Read it again with `draft_get`, make the change they asked for on top of what is there now, lists of channels and files included, save it with the new revision and show the result: «Пока мы говорили, черновик поменяли на сайте. Внёс вашу правку поверх: <url>.» If both changed the same words, save nothing, show the current text and ask which to keep.
 
 ## Channels
 
@@ -144,10 +148,10 @@ If the answer is `revision_conflict`, the draft was changed on the site meanwhil
 
 A tool error carries `code` in its structured content.
 
-- **`not_found`**: «Не нашёл такой черновик. Поищем по названию?» Then search with `draft_list`. From `channel_options` it is a deleted channel, not the draft: ask again without `channels`; the person need not know.
+- **`not_found`**: search with `draft_list` by what the conversation says about the post; what you find is another draft, so name it and ask before you change it. When the conversation says nothing: «Не нашёл такой черновик. О чём он был?» From `channel_options` it is a deleted channel, not the draft: ask again without `channels`; the person need not know.
 - **`workspace_not_connected`**: the person lost access to the workspace, or it is no longer in this connection. Call `workspace_list` again; if the workspace you used is gone, tell the person by name and settle the workspace anew as above. If they need the missing one, load the `smmtp-setup` skill, which adds it.
 - **`post_not_draft`**: the person has taken the post further on the site. Call `post_status`, say how far, that you do not change it from here, and what they can do by <url>: return a `ready` post to drafts, and then you will change it; edit a `scheduled` one there, its time stays; restore an `archived` one there. A `needs_attention` post with nothing out goes back to drafts only if the site offers it. A post that is out or going out can no longer be changed. Or offer a new draft, saved with `draft_create`, from the text you have in this conversation; when you do not have it, ask for it.
-- **`post_archived`**: «Этот черновик в архиве. Вернуть его?» If they agree, read it with `draft_get` for its revision, then `draft_restore`.
+- **`post_archived`**: when the person asked for a change, that includes bringing the draft back: read it with `draft_get` for its revision, `draft_restore`, make the change, and say both: «Черновик был в архиве. Вернул его и сохранил правку: <url>.» When they only asked about it, say that it is in the archive.
 - **`revision_conflict`** on `media_upload_finish`: read the draft with `draft_get` and finish again with the same `uploadId` and the new revision; the person need not know.
 - **`invalid_input`**: the message names the field and what is wrong with it; fix that field and save again. When it says a media names different files in different lists, upload that file again with the `channelId` of the version it is for. Tell the person only if their text must change.
 - **`payload_too_large`**: the message names the limit in bytes. Shorten the text to fit, or for a file: «Файл больше, чем принимает smmtp. Приложите его на сайте или дайте файл поменьше.»
