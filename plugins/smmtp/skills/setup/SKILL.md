@@ -19,7 +19,7 @@ Russian, short, plain, one step per message, ending with the one thing to do or 
 
 If you can call `workspace_list` of the smmtp server, directly or through your app's MCP tool caller, and it answers, the person is connected: go to step 3.
 
-Otherwise, in one message, say «Чтобы сохранять посты в smmtp, нужно один раз войти на сайте smmtp.» (when the sign-in has expired: «Вход в smmtp закончился, нужно войти ещё раз.») and give the one action for the app you run in:
+Otherwise, in one message, say «Чтобы сохранять посты в smmtp, нужно один раз войти на сайте smmtp.» (when the sign-in has expired: «Вход в smmtp закончился, нужно войти ещё раз.») and give the one action for the app you run in. When they asked for a schedule or a plan with dates, say «Чтобы ставить посты в расписание, …» and «войдите, выберите «Черновики и расписание» и нажмите «Разрешить»»:
 
 - **Codex app**: «Откройте Settings → MCP servers, у smmtp нажмите Authenticate. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
 - **Codex in a terminal**: «Наберите `/mcp login smmtp`. Откроется сайт smmtp: войдите и нажмите «Разрешить».»
@@ -29,7 +29,7 @@ Otherwise, in one message, say «Чтобы сохранять посты в smm
 - **Antigravity in a terminal**: «Наберите /mcp, выберите smmtp и нажмите Authenticate. Войдите на сайте smmtp, нажмите «Разрешить» и вставьте показанный код в терминал.»
 - **No smmtp server at all** (the skill was installed on its own): give the one command for their app, then the sign-in above. Codex: `codex mcp add smmtp --url https://api.smmtp.com/mcp`. Claude Code: `claude mcp add --transport http smmtp https://api.smmtp.com/mcp`. Antigravity: `agy mcp add smmtp https://api.smmtp.com/mcp`.
 
-On the site the person ticks which of their workspaces to connect; most have only one. To change that set later, they sign in again: see «Another workspace» below.
+On the site the person chooses what to allow, «Черновики и расписание» or «Только черновики», and ticks which of their workspaces to connect; most have only one. Nothing is chosen for them, and either choice is enough to write and save posts. To change that set later, they sign in again: see «Another workspace» below.
 
 ## 2. No account
 
@@ -44,7 +44,7 @@ Call `workspace_get` with its `workspaceId` and answer in one message:
 - When the person has just signed in or came to set up: «Готово, вы подключены к smmtp.», and with several workspaces «Готово, вы подключены к smmtp, работаем в пространстве «<workspace.name>».»
 - `writable` is false: «Сейчас в это пространство нельзя добавлять посты. Если это неожиданно, напишите на mail@smmtp.com.» Stop here; do not offer a post.
 
-Then go straight on to the post. Saving a draft needs no channel, and channels are chosen and checked on the site when the person publishes. So the channel `state` in the result never stops you or the person: never say a channel is not set up, not ready or needs reconnecting, never show a state, and never send them to connect a channel on your own initiative.
+Then go straight on to the post. Writing and saving need no channel, so here you say nothing about a channel's `state` and never send them to connect one on your own initiative; `smmtp:draft` speaks of it when a post goes on the calendar.
 
 When the person asks whether their channels are connected, name the channels from `workspace_get` and add: «Как они работают, видно на сайте: <workspace.url>.» With no channels, or when they say they have no channel to publish to or ask how to add one, the answer depends on `role`. An `owner`: «Telegram проще всего подключить через бота smmtp @smmtpbot: https://t.me/smmtpbot, он проведёт по шагам. Другие соцсети подключаются на сайте: <workspace.url>.» An `editor`: «Каналы в пространстве подключает его владелец. Попросите его подключить нужный канал.» If they would rather write first, go on: the draft waits on the site until a channel is connected.
 
@@ -67,7 +67,7 @@ To remember, now or whenever the person asks for it, keep one line in the projec
 
 It goes into `AGENTS.md` in the project root, which you create if there is none. In Claude Code, when the project already has a `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` that does not include `AGENTS.md`, it goes into that file, because Claude Code then does not read `AGENTS.md`; for the same reason never create one of these. Then say: «Запомнил в <file>: в этом проекте по умолчанию работаем в пространстве «<name>». Поменять можно в любой момент, просто скажите.»
 
-If they asked only for this, stop there, with a next step such as a new post on a topic they name. Otherwise go back to where the question came up: to the post in `smmtp:draft`, or on with step 3.
+If they asked only for this, stop there. Otherwise go back to where the question came up: to the post in `smmtp:draft`, or on with step 3.
 
 ## Another workspace
 
@@ -82,6 +82,10 @@ When the person wants to work in a workspace that `workspace_list` does not have
 - **Codex app or Antigravity app**: the step 1 action; if smmtp shows as already signed in there, they sign out of smmtp first.
 
 After they are back, call `workspace_list` and work in the workspace they asked for. If it is still missing: «Пространство «<name>» так и не подключилось. Если на сайте его не было в списке, попросите владельца пространства пригласить вас.»
+
+## Permission to schedule
+
+`canSchedule` false while `writable` is true, or a refusal `schedule_not_allowed`: this sign-in covers drafts only. «Чтобы я мог ставить посты в расписание, войдите в smmtp ещё раз и на сайте выберите «Черновики и расписание».» Then the one action for their app from «Another workspace», without the words about workspaces. Everything written and planned stays in the conversation. After they are back, call `workspace_list` and go on in `smmtp:draft` from the same place, without «Готово…». If they would rather not, the posts stay drafts and they schedule them on the site: give the link to the drafts.
 
 ## When something fails
 
